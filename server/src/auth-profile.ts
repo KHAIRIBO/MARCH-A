@@ -14,10 +14,28 @@ export type AppUser = {
 
 const userFields = "id,authUserId,email,firstName,lastName,isActive";
 
+export function throwIfAuthMigrationMissing(error: { code?: string; message?: string }): void {
+  const message = error.message ?? "";
+  const missingIdentityColumn = /authUserId/i.test(message)
+    && (error.code === "42703" || error.code === "PGRST204" || /does not exist|schema cache/i.test(message));
+  const requiredLegacyHash = /passwordHash/i.test(message)
+    && (error.code === "23502" || /not-null constraint|cannot be null/i.test(message));
+  if (missingIdentityColumn || requiredLegacyHash) {
+    throw new HttpError(
+      503,
+      "AUTH_SCHEMA_NOT_READY",
+      "Apply the Supabase Auth identity migration before using authentication.",
+    );
+  }
+}
+
 export async function findAppUserByAuthId(authUserId: string): Promise<AppUser | null> {
   const { data, error } = await supabase.from("User")
     .select(userFields).eq("authUserId", authUserId).maybeSingle();
-  if (error) throw new Error(`Could not load account profile: ${error.message}`);
+  if (error) {
+    throwIfAuthMigrationMissing(error);
+    throw new Error(`Could not load account profile: ${error.message}`);
+  }
   return data;
 }
 
@@ -28,7 +46,10 @@ export async function linkLegacyProfile(authUser: AuthUser): Promise<AppUser> {
 
   const { data: existing, error: lookupError } = await supabase.from("User")
     .select(userFields).eq("email", authUser.email.toLowerCase()).maybeSingle();
-  if (lookupError) throw new Error(`Could not load account profile: ${lookupError.message}`);
+  if (lookupError) {
+    throwIfAuthMigrationMissing(lookupError);
+    throw new Error(`Could not load account profile: ${lookupError.message}`);
+  }
   if (!existing) {
     throw new HttpError(403, "ACCOUNT_PROFILE_NOT_FOUND", "This account is not registered with MARCHÉO.");
   }
@@ -46,7 +67,10 @@ export async function linkLegacyProfile(authUser: AuthUser): Promise<AppUser> {
     .is("authUserId", null)
     .select(userFields)
     .maybeSingle();
-  if (linkError) throw new Error(`Could not link account to Supabase Auth: ${linkError.message}`);
+  if (linkError) {
+    throwIfAuthMigrationMissing(linkError);
+    throw new Error(`Could not link account to Supabase Auth: ${linkError.message}`);
+  }
   if (linked) return linked;
 
   const { data: concurrentLink, error: concurrentError } = await supabase.from("User")
@@ -85,6 +109,7 @@ export async function createCustomerProfile(
     updatedAt: now,
   }).select(userFields).single();
   if (userError) {
+    throwIfAuthMigrationMissing(userError);
     if (userError.code === "23505") {
       throw new HttpError(409, "EMAIL_IN_USE", "An account with this email already exists.");
     }

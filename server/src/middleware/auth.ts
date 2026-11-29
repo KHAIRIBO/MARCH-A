@@ -16,6 +16,10 @@ const cookieOptions = {
   path: "/",
 };
 
+function isTemporaryAuthError(error: { status?: number }): boolean {
+  return error.status === undefined || error.status === 429 || error.status >= 500;
+}
+
 declare global {
   namespace Express {
     interface Request {
@@ -47,6 +51,7 @@ export const requireUser: RequestHandler = async (request, response, next) => {
   const accessToken = request.cookies?.[accessCookieName] as string | undefined;
   const refreshToken = request.cookies?.[refreshCookieName] as string | undefined;
   if (!accessToken && !refreshToken) {
+    clearSessionCookies(response);
     next(new HttpError(401, "AUTHENTICATION_REQUIRED", "Please sign in to continue."));
     return;
   }
@@ -56,18 +61,29 @@ export const requireUser: RequestHandler = async (request, response, next) => {
   try {
     if (accessToken) {
       const { data, error } = await auth.auth.getUser(accessToken);
+      if (error && isTemporaryAuthError(error)) {
+        console.error("Supabase session validation unavailable:", { name: error.name, code: error.code, status: error.status });
+        next(new HttpError(503, "SESSION_VALIDATION_UNAVAILABLE", "Supabase authentication is temporarily unavailable."));
+        return;
+      }
       if (!error) authUser = data.user;
     }
 
     if (!authUser && refreshToken) {
       const { data, error } = await auth.auth.refreshSession({ refresh_token: refreshToken });
+      if (error && isTemporaryAuthError(error)) {
+        console.error("Supabase session refresh unavailable:", { name: error.name, code: error.code, status: error.status });
+        next(new HttpError(503, "SESSION_REFRESH_UNAVAILABLE", "Supabase authentication is temporarily unavailable."));
+        return;
+      }
       if (!error && data.session) {
         authUser = data.user;
         setSessionCookies(response, data.session);
       }
     }
   } catch (error) {
-    next(error);
+    console.error("Supabase session request failed:", error instanceof Error ? error.name : "UnknownError");
+    next(new HttpError(503, "SESSION_VALIDATION_UNAVAILABLE", "Supabase authentication is temporarily unavailable."));
     return;
   }
 

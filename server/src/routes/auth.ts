@@ -3,7 +3,13 @@ import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import type { AuthUser } from "@supabase/supabase-js";
-import { createCustomerProfile, findAppUserByAuthId, linkLegacyProfile, loadRoleNames } from "../auth-profile.js";
+import {
+  createCustomerProfile,
+  findAppUserByAuthId,
+  linkLegacyProfile,
+  loadRoleNames,
+  throwIfAuthMigrationMissing,
+} from "../auth-profile.js";
 import { createSupabaseAuthClient } from "../supabase-auth.js";
 import { supabase } from "../database.js";
 import { HttpError } from "../http.js";
@@ -47,7 +53,10 @@ async function migrateLegacyAccount(email: string, password: string): Promise<Au
   const { data: legacyUser, error: lookupError } = await supabase.from("User")
     .select("id,email,firstName,lastName,passwordHash,authUserId,isActive")
     .eq("email", email).maybeSingle();
-  if (lookupError) throw new Error(`Could not load legacy account: ${lookupError.message}`);
+  if (lookupError) {
+    throwIfAuthMigrationMissing(lookupError);
+    throw new Error(`Could not load legacy account: ${lookupError.message}`);
+  }
   if (!legacyUser || !legacyUser.isActive || !legacyUser.passwordHash || legacyUser.authUserId
     || !(await bcrypt.compare(password, legacyUser.passwordHash))) {
     throw new HttpError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
@@ -96,7 +105,10 @@ async function migrateLegacyAccount(email: string, password: string): Promise<Au
       const { error: cleanupError } = await supabase.auth.admin.deleteUser(authUser.id);
       if (cleanupError) console.error("Could not remove incomplete Supabase Auth account:", cleanupError.code);
     }
-    if (linkError) throw new Error(`Could not link migrated account: ${linkError.message}`);
+    if (linkError) {
+      throwIfAuthMigrationMissing(linkError);
+      throw new Error(`Could not link migrated account: ${linkError.message}`);
+    }
     throw new HttpError(409, "ACCOUNT_LINK_CONFLICT", "This account was linked to another authentication identity.");
   }
 
@@ -111,6 +123,9 @@ router.post("/login", loginLimiter, async (request, response) => {
   if (error) {
     if (error.code === "email_not_confirmed") {
       throw new HttpError(403, "EMAIL_NOT_CONFIRMED", "Confirm your email before signing in.");
+    }
+    if (error.status === 429) {
+      throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many sign-in attempts. Try again later.");
     }
     if (error.code !== "invalid_credentials") {
       throw new HttpError(503, "AUTHENTICATION_UNAVAILABLE", "Supabase authentication is temporarily unavailable.");
@@ -167,6 +182,9 @@ router.post("/register", loginLimiter, async (request, response) => {
   if (error || !data.user || data.user.identities?.length === 0) {
     if (error?.status === 422 || data.user?.identities?.length === 0) {
       throw new HttpError(409, "EMAIL_IN_USE", "An account with this email already exists.");
+    }
+    if (error?.status === 429) {
+      throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many registration attempts. Try again later.");
     }
     throw new HttpError(503, "REGISTRATION_UNAVAILABLE", "Could not create an account with Supabase Auth.");
   }
