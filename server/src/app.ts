@@ -14,11 +14,15 @@ import customerRouter from "./routes/customer.js";
 import supplierRouter from "./routes/suppliers.js";
 
 const app = express();
+const vercelOrigins = [config.VERCEL_PROJECT_PRODUCTION_URL, config.VERCEL_URL]
+  .filter((host): host is string => Boolean(host))
+  .map((host) => new URL(host.startsWith("http://") || host.startsWith("https://") ? host : `https://${host}`).origin);
+const allowedOrigins = new Set([config.CLIENT_ORIGIN, ...vercelOrigins]);
 
 app.disable("x-powered-by");
 app.use(helmet());
 app.use(cors({
-  origin: config.CLIENT_ORIGIN,
+  origin: [...allowedOrigins],
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
   allowedHeaders: ["Content-Type"],
@@ -26,7 +30,7 @@ app.use(cors({
 app.use((request, _response, next) => {
   const isReadOnly = ["GET", "HEAD", "OPTIONS"].includes(request.method);
   const origin = request.get("origin");
-  if (!isReadOnly && origin && origin !== config.CLIENT_ORIGIN) {
+  if (!isReadOnly && origin && !allowedOrigins.has(origin)) {
     next(new HttpError(403, "ORIGIN_NOT_ALLOWED", "This origin is not allowed to perform this action."));
     return;
   }

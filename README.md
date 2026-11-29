@@ -53,6 +53,6 @@ Configure these variables for the Vercel deployment; `.env` on your computer is 
 - `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`)
 - `SUPABASE_SECRET_KEY` (server-only; never use a `NEXT_PUBLIC_` prefix)
 - `JWT_SECRET` (random value of at least 32 characters)
-- `CLIENT_ORIGIN` (the exact deployed site origin, such as `https://marchea-black.vercel.app`)
+- `CLIENT_ORIGIN` (optional exact site origin override; Vercel production and deployment URLs are also allowed automatically)
 
 Redeploy after adding or changing environment variables. Apply the `marcheo-assets` Storage migration before uploading product or category images.
