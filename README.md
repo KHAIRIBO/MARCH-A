@@ -43,3 +43,16 @@ npm run build
 The public catalogue is loaded from published Supabase product records. Add real products in the admin interface before expecting the storefront to show products. Checkout uses server-calculated prices, cash on delivery, and the `create_customer_order` PostgreSQL function to reserve stock atomically.
 
 Local image uploads are stored under `./uploads`; production requires persistent storage or an object-storage integration. GPS tracking and online payment processing are not integrated.
+
+## Vercel deployment
+
+The Vite storefront is built as a static site, and `api/[...path].ts` exposes the Express API as a Vercel Function. Keep the Vercel project root at this repository, with the build command `npm run build` and output directory `dist`.
+
+Configure these variables for the Vercel deployment; `.env` on your computer is not uploaded automatically:
+
+- `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`)
+- `SUPABASE_SECRET_KEY` (server-only; never use a `NEXT_PUBLIC_` prefix)
+- `JWT_SECRET` (random value of at least 32 characters)
+- `CLIENT_ORIGIN` (the exact deployed site origin, such as `https://marchea-black.vercel.app`)
+
+Redeploy after adding or changing environment variables. Vercel's function filesystem is not persistent, so product image uploads still need to be moved to durable object storage before using uploads in production.
