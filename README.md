@@ -46,7 +46,7 @@ Admin product and category images are converted to WebP and stored in the public
 
 ## Vercel deployment
 
-The Vite storefront is built as a static site. `vercel.json` routes all `/api/*` requests through `api/handler.ts`, which restores the original API path before forwarding to Express. Keep the Vercel project root at this repository, with the build command `npm run build` and output directory `dist`.
+The Vite storefront is built as a static site. `vercel.json` routes `/api/*` requests through `api/handler.ts`, which restores the original API path before forwarding to Express, and falls back to `index.html` for client-side routes such as `/admin`. Keep the Vercel project root at this repository, with the build command `npm run build` and output directory `dist`.
 
 Configure these variables for the Vercel deployment; `.env` on your computer is not uploaded automatically:
 

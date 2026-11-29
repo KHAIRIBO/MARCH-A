@@ -4,6 +4,10 @@
     {
       "source": "/api/:path((?!handler$).*)",
       "destination": "/api/handler?__route=/:path*"
+    },
+    {
+      "source": "/:path((?!api(?:/|$)).*)",
+      "destination": "/index.html"
     }
   ]
 }
