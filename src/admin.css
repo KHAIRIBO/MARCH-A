@@ -59,6 +59,15 @@
 .admin-icon-danger { padding: 5px; border: 0; background: none; cursor: pointer; }
 .admin-inline-form { margin: 0 0 18px; display: flex; gap: 9px; }
 .admin-inline-form input { min-width: 0; flex: 1; padding: 0 10px; border: 1px solid #dedfd7; font-size: 11px; }
+.admin-category-form { margin: 0 0 18px; display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.admin-category-form > input { min-width: 180px; min-height: 39px; flex: 1; padding: 0 10px; border: 1px solid #dedfd7; font-size: 11px; }
+.admin-file-button { position: relative; min-height: 39px; padding: 0 12px; display: inline-flex; align-items: center; justify-content: center; overflow: hidden; border: 1px solid #d7d9d0; color: #35433a; background: #fff; font-size: 10px; cursor: pointer; }
+.admin-file-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.admin-category-preview { width: 50px; height: 50px; object-fit: cover; }
+.admin-category-image-cell { min-width: 120px; display: flex; align-items: center; gap: 8px; }
+.admin-category-thumb { width: 44px; height: 44px; object-fit: cover; background: #eeeee8; }
+.admin-no-image { color: #899189; font-size: 9px; white-space: nowrap; }
+.admin-category-file-button { min-height: 30px; padding: 0 8px; }
 .admin-stock-input { width: 78px; height: 30px; padding: 0 5px; border: 1px solid #dedfd7; font: inherit; }
 .admin-zone-form, .admin-settings-form { margin: 18px 0 22px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .admin-zone-form label, .admin-settings-form label { display: grid; gap: 6px; color: #566157; font-size: 10px; }

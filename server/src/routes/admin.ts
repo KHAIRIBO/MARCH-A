@@ -1,16 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, unlink } from "node:fs/promises";
-import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import sharp from "sharp";
 import { z } from "zod";
-import { config } from "../config.js";
 import { supabase } from "../database.js";
 import { HttpError } from "../http.js";
 import { requireAdmin, requireUser } from "../middleware/auth.js";
 
 const router = Router();
+const imageBucket = "marcheo-assets";
 
 type ProductRow = {
   id: string;
@@ -35,7 +33,10 @@ type ProductRow = {
 };
 
 const productSelect = "*, category:Category(id,name,slug), supplier:Supplier(id,name,status), inventory:Inventory(id,quantity,reservedQty,lowStockAt), images:ProductImage(id,url,altText,sortOrder)";
-const imageUrlSchema = z.string().regex(/^\/uploads\/products\/[a-f0-9-]+\.webp$/i);
+const imageUrlSchema = z.union([
+  z.string().regex(/^\/uploads\/products\/[a-f0-9-]+\.webp$/i),
+  z.string().url().max(2048),
+]);
 
 const productInputSchema = z.object({
   name: z.string().trim().min(2).max(160),
@@ -69,6 +70,7 @@ const categorySchema = z.object({
   sortOrder: z.coerce.number().int().min(0).max(10000).default(0),
   parentId: z.string().nullable().optional(),
 });
+const categoryUpdateSchema = categorySchema.partial();
 
 const slugify = (value: string) =>
   value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
@@ -399,31 +401,46 @@ router.post("/products/bulk", async (request, response) => {
 router.post("/uploads", upload.array("images", 8), async (request, response) => {
   const files = request.files as Express.Multer.File[] | undefined;
   if (!files?.length) throw new HttpError(400, "IMAGES_REQUIRED", "Select at least one JPG, PNG, or WebP image.");
-
-  const directory = path.join(config.uploadDirectory, "products");
-  await mkdir(directory, { recursive: true });
-  const savedUrls: string[] = [];
-  try {
-    for (const file of files) {
+  const kind = z.enum(["products", "categories"]).default("products").parse(request.body.kind);
+  const storage = supabase.storage.from(imageBucket);
+  const converted = await Promise.all(files.map(async (file) => {
+    try {
       const image = sharp(file.buffer, { limitInputPixels: 40000000, failOn: "error" });
       const metadata = await image.metadata();
       if (!metadata.format || !["jpeg", "png", "webp"].includes(metadata.format)) {
         throw new HttpError(400, "INVALID_IMAGE_CONTENT", "The uploaded file is not a supported image.");
       }
-      const fileName = `${randomUUID()}.webp`;
-      await image.rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 86 }).toFile(path.join(directory, fileName));
-      savedUrls.push(`/uploads/products/${fileName}`);
+      return await image.rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 86 }).toBuffer();
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(400, "INVALID_IMAGE_CONTENT", "One or more images could not be decoded.");
+    }
+  }));
+  const uploadedPaths: string[] = [];
+  try {
+    for (const image of converted) {
+      const objectPath = `${kind}/${randomUUID()}.webp`;
+      const { error } = await storage.upload(objectPath, image, {
+        cacheControl: "31536000",
+        contentType: "image/webp",
+        upsert: false,
+      });
+      throwDatabaseError(error, "Could not upload image to Supabase Storage");
+      uploadedPaths.push(objectPath);
     }
   } catch (error) {
-    await Promise.all(savedUrls.map((url) =>
-      unlink(path.join(config.uploadDirectory, url.replace(/^\/uploads\//, ""))).catch(() => undefined),
-    ));
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(400, "INVALID_IMAGE_CONTENT", "One or more images could not be decoded.");
+    if (uploadedPaths.length) {
+      const { error: cleanupError } = await storage.remove(uploadedPaths);
+      if (cleanupError) console.error("Could not clean up partially uploaded images:", cleanupError.message);
+    }
+    throw error;
   }
   response.status(201).json({
-    images: savedUrls.map((url, sortOrder) => ({ url, sortOrder })),
+    images: uploadedPaths.map((objectPath, sortOrder) => ({
+      url: storage.getPublicUrl(objectPath).data.publicUrl,
+      sortOrder,
+    })),
   });
 });
 
@@ -455,10 +472,14 @@ router.post("/categories", async (request, response) => {
 
 router.patch("/categories/:id", async (request, response) => {
   const id = z.string().min(1).max(100).parse(request.params.id);
-  const input = categorySchema.parse(request.body);
-  const { data: category, error } = await supabase.from("Category").update({
-    ...input, slug: `${slugify(input.name)}-${randomUUID().slice(0, 6)}`,
-  }).eq("id", id).select("*").maybeSingle();
+  const input = categoryUpdateSchema.parse(request.body);
+  const update = {
+    ...input,
+    ...(input.name ? { slug: `${slugify(input.name)}-${randomUUID().slice(0, 6)}` } : {}),
+    updatedAt: new Date().toISOString(),
+  };
+  const { data: category, error } = await supabase.from("Category").update(update)
+    .eq("id", id).select("*").maybeSingle();
   throwDatabaseError(error, "Could not update category");
   if (!category) throw new HttpError(404, "CATEGORY_NOT_FOUND", "This category does not exist.");
   response.json({ category });

@@ -113,6 +113,19 @@ const blankDraft = (categoryId = ""): ProductDraft => ({
   images: [],
 });
 
+async function uploadCategoryImage(file: File): Promise<string> {
+  const body = new FormData();
+  body.append("images", file);
+  body.append("kind", "categories");
+  const result = await apiRequest<{ images: { url: string }[] }>("/api/admin/uploads", {
+    method: "POST",
+    body,
+  });
+  const image = result.images[0];
+  if (!image) throw new Error("L’image de catégorie n’a pas été téléversée.");
+  return image.url;
+}
+
 function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "La requête a échoué.";
 }
@@ -139,6 +152,20 @@ export default function AdminDashboard() {
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [categoryName, setCategoryName] = useState("");
+  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
+  const [categoryImagePreview, setCategoryImagePreview] = useState("");
+  const [categorySaving, setCategorySaving] = useState(false);
+  const [categoryImageSavingId, setCategoryImageSavingId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!categoryImageFile) {
+      setCategoryImagePreview("");
+      return;
+    }
+    const preview = URL.createObjectURL(categoryImageFile);
+    setCategoryImagePreview(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [categoryImageFile]);
 
   const loadSection = useCallback(async (target: AdminSection) => {
     setSection(target);
@@ -375,16 +402,42 @@ export default function AdminDashboard() {
 
   const createCategory = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    setCategorySaving(true);
+    setError("");
+    setNotice("");
     try {
+      const imageUrl = categoryImageFile ? await uploadCategoryImage(categoryImageFile) : null;
       await apiRequest("/api/admin/categories", {
         method: "POST",
-        body: JSON.stringify({ name: categoryName, isVisible: true, sortOrder: categories.length }),
+        body: JSON.stringify({ name: categoryName, imageUrl, isVisible: true, sortOrder: categories.length }),
       });
       setCategoryName("");
+      setCategoryImageFile(null);
       setNotice("Catégorie créée.");
       await loadSection("categories");
     } catch (requestError) {
       setError(messageOf(requestError));
+    } finally {
+      setCategorySaving(false);
+    }
+  };
+
+  const updateCategoryImage = async (category: Category, file: File) => {
+    setCategoryImageSavingId(category.id);
+    setError("");
+    setNotice("");
+    try {
+      const imageUrl = await uploadCategoryImage(file);
+      await apiRequest(`/api/admin/categories/${category.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ imageUrl }),
+      });
+      setNotice(`Photo de « ${category.name} » mise à jour.`);
+      await loadSection("categories");
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setCategoryImageSavingId(null);
     }
   };
 
@@ -576,7 +629,40 @@ export default function AdminDashboard() {
                 {!products.length && <tr><td colSpan={6}>Aucun produit trouvé.</td></tr>}
               </tbody></table></div>
             </section>}
-            {section === "categories" && <section className="admin-panel"><div className="admin-panel-heading"><div><h2>Catégories</h2><p>Les catégories visibles alimentent la navigation publique.</p></div></div><form className="admin-inline-form" onSubmit={createCategory}><input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Nom de catégorie" minLength={2} required /><button className="admin-primary"><Plus size={16} /> Ajouter</button></form><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Catégorie</th><th>Identifiant</th><th>Produits</th><th>Actions</th></tr></thead><tbody>{categories.map((category) => <tr key={category.id}><td>{category.name}</td><td>{category.slug}</td><td>{category._count?.products ?? 0}</td><td><button className="admin-text-button" onClick={() => void editCategory(category)}>Modifier</button><button className="admin-text-button danger" onClick={() => void deleteCategory(category)}>Supprimer</button></td></tr>)}</tbody></table></div></section>}
+            {section === "categories" && <section className="admin-panel">
+              <div className="admin-panel-heading"><div><h2>Catégories</h2><p>Les catégories visibles alimentent la navigation publique.</p></div></div>
+              <form className="admin-category-form" onSubmit={createCategory}>
+                <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Nom de catégorie" minLength={2} required />
+                <label className="admin-file-button">Photo de catégorie<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
+                  setCategoryImageFile(event.target.files?.[0] ?? null);
+                  event.currentTarget.value = "";
+                }} /></label>
+                {categoryImagePreview && <img className="admin-category-preview" src={categoryImagePreview} alt="Aperçu de la photo de catégorie" />}
+                <button className="admin-primary" disabled={categorySaving}>{categorySaving ? "Enregistrement…" : <><Plus size={16} /> Ajouter</>}</button>
+              </form>
+              <div className="admin-table-wrap"><table className="admin-table">
+                <thead><tr><th>Catégorie</th><th>Photo</th><th>Identifiant</th><th>Produits</th><th>Actions</th></tr></thead>
+                <tbody>{categories.map((category) => <tr key={category.id}>
+                  <td>{category.name}</td>
+                  <td><div className="admin-category-image-cell">
+                    {category.imageUrl ? <img className="admin-category-thumb" src={category.imageUrl} alt={category.name} /> : <span className="admin-no-image">Sans photo</span>}
+                    <label className="admin-file-button admin-category-file-button">
+                      {categoryImageSavingId === category.id ? "Envoi…" : "Changer"}
+                      <input type="file" accept="image/jpeg,image/png,image/webp" disabled={categoryImageSavingId === category.id} onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) void updateCategoryImage(category, file);
+                        event.currentTarget.value = "";
+                      }} />
+                    </label>
+                  </div></td>
+                  <td>{category.slug}</td>
+                  <td>{category._count?.products ?? 0}</td>
+                  <td><button className="admin-text-button" onClick={() => void editCategory(category)}>Modifier</button><button className="admin-text-button danger" onClick={() => void deleteCategory(category)}>Supprimer</button></td>
+                </tr>)}
+                {!categories.length && <tr><td colSpan={5}>Aucune catégorie.</td></tr>}
+                </tbody>
+              </table></div>
+            </section>}
             {section === "inventory" && <section className="admin-panel"><h2>Inventaire</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Produit</th><th>Quantité</th><th>Réservé</th><th>Disponible</th><th>Seuil bas</th><th>Action</th></tr></thead><tbody>{inventory.map((entry) => { const product = entry.product as { id: string; name: string; unit: string }; return <tr key={product.id}><td>{product.name}</td><td><input className="admin-stock-input" type="number" min={Number(entry.reservedQty)} step="0.001" defaultValue={String(entry.quantity)} aria-label={`Quantité ${product.name}`} onBlur={(event) => { if (Number(event.target.value) !== Number(entry.quantity)) void updateInventory({ ...entry, quantity: event.target.value }); }} /> {product.unit}</td><td>{String(entry.reservedQty)}</td><td>{String(entry.availableQuantity)} {product.unit}</td><td>{String(entry.lowStockAt)}</td><td><span className={entry.isLowStock ? "admin-status rejected" : "admin-status published"}>{entry.isLowStock ? "Stock faible" : "OK"}</span></td></tr>; })}{!inventory.length && <tr><td colSpan={6}>Aucun stock enregistré.</td></tr>}</tbody></table></div></section>}
             {section === "suppliers" && <section className="admin-panel"><h2>Fournisseurs</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Entreprise</th><th>Contact</th><th>Statut</th><th>Produits</th><th>Validation</th></tr></thead><tbody>{suppliers.map((supplier) => <tr key={supplier.id}><td>{supplier.name}</td><td>{supplier.email ?? supplier.phone ?? "—"}</td><td><span className={`admin-status ${supplier.status}`}>{supplier.status}</span></td><td>{supplier._count?.products ?? 0}</td><td>{supplier.status === "pending" && <><button className="admin-text-button" onClick={() => void updateSupplier(supplier, "approved")}>Approuver</button><button className="admin-text-button danger" onClick={() => void updateSupplier(supplier, "rejected")}>Refuser</button></>}</td></tr>)}</tbody></table></div></section>}
             {section === "orders" && <section className="admin-panel"><h2>Commandes</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Numéro</th><th>Client</th><th>Date</th><th>Total</th><th>Statut</th><th>Étape suivante</th></tr></thead><tbody>{orders.map((entry) => { const status = String(entry.status); const next = allowedOrderTransitions[status] ?? []; return <tr key={String(entry.id)}><td>{String(entry.orderNumber)}</td><td>{String((entry.user as { email?: string })?.email ?? "—")}</td><td>{new Date(String(entry.createdAt)).toLocaleDateString("fr-TN")}</td><td>{formatPrice(Number(entry.totalTnd))}</td><td>{status}</td><td>{next.map((nextStatus) => <button key={nextStatus} className={`admin-text-button ${nextStatus === "cancelled" ? "danger" : ""}`} onClick={() => void updateOrder(String(entry.id), nextStatus)}>{nextStatus}</button>)}</td></tr>; })}</tbody></table></div></section>}

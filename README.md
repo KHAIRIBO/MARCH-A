@@ -14,7 +14,7 @@ Requirements: Node.js 20+ and npm.
 
 2. Copy `.env.example` to `.env`. Set `SUPABASE_SECRET_KEY` to a newly rotated server-only key from the Supabase dashboard. Set `JWT_SECRET` to a random value of at least 32 characters. Never put the secret key in frontend variables or source control.
 
-3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies and the atomic checkout function; they do not delete existing records.
+3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies, atomic checkout functions, and the public `marcheo-assets` Storage bucket; they do not delete existing records.
 
 4. Seed only missing roles and marketplace categories:
 
@@ -42,7 +42,7 @@ npm run build
 
 The public catalogue is loaded from published Supabase product records. Add real products in the admin interface before expecting the storefront to show products. Checkout uses server-calculated prices, cash on delivery, and the `create_customer_order` PostgreSQL function to reserve stock atomically.
 
-Local image uploads are stored under `./uploads`; production requires persistent storage or an object-storage integration. GPS tracking and online payment processing are not integrated.
+Admin product and category images are converted to WebP and stored in the public Supabase Storage bucket `marcheo-assets`. Only authorized admins can upload through the API. GPS tracking and online payment processing are not integrated.
 
 ## Vercel deployment
 
@@ -55,4 +55,4 @@ Configure these variables for the Vercel deployment; `.env` on your computer is 
 - `JWT_SECRET` (random value of at least 32 characters)
 - `CLIENT_ORIGIN` (the exact deployed site origin, such as `https://marchea-black.vercel.app`)
 
-Redeploy after adding or changing environment variables. Vercel's function filesystem is not persistent, so product image uploads still need to be moved to durable object storage before using uploads in production.
+Redeploy after adding or changing environment variables. Apply the `marcheo-assets` Storage migration before uploading product or category images.
