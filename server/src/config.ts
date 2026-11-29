@@ -1,5 +1,4 @@
 import "dotenv/config";
-import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { z } from "zod";
 
@@ -10,16 +9,17 @@ const configSchema = z.object({
   VERCEL_PROJECT_PRODUCTION_URL: z.string().optional(),
   VERCEL_URL: z.string().optional(),
   SUPABASE_URL: z.string().url(),
+  SUPABASE_AUTH_KEY: z.string().min(1),
   SUPABASE_SECRET_KEY: z.string().min(1),
-  JWT_SECRET: z.string().min(32).optional(),
   UPLOAD_DIR: z.string().default("./uploads"),
 });
 
 const parsed = configSchema.safeParse({
   ...process.env,
   SUPABASE_URL: process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL,
-  JWT_SECRET: process.env.JWT_SECRET
-    ?? (process.env.NODE_ENV === "production" ? undefined : randomBytes(32).toString("hex")),
+  SUPABASE_AUTH_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    ?? process.env.SUPABASE_PUBLISHABLE_KEY
+    ?? process.env.SUPABASE_ANON_KEY,
 });
 
 if (!parsed.success) {

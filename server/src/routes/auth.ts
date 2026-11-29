@@ -1,11 +1,13 @@
-import { randomUUID } from "node:crypto";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
+import type { AuthUser } from "@supabase/supabase-js";
+import { createCustomerProfile, findAppUserByAuthId, linkLegacyProfile, loadRoleNames } from "../auth-profile.js";
+import { createSupabaseAuthClient } from "../supabase-auth.js";
 import { supabase } from "../database.js";
 import { HttpError } from "../http.js";
-import { createSessionToken, requireUser, sessionCookie } from "../middleware/auth.js";
+import { clearSessionCookies, requireUser, setSessionCookies } from "../middleware/auth.js";
 
 const router = Router();
 
@@ -31,75 +33,183 @@ const loginLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-router.post("/login", loginLimiter, async (request, response) => {
-  const credentials = loginSchema.parse(request.body);
-  const { data: user, error } = await supabase.from("User").select("*")
-    .eq("email", credentials.email).maybeSingle();
-  if (error) throw new Error(`Could not look up account: ${error.message}`);
+async function findAuthUserByEmail(email: string): Promise<AuthUser | null> {
+  for (let page = 1; ; page += 1) {
+    const { data, error } = await supabase.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) throw new HttpError(503, "AUTHENTICATION_UNAVAILABLE", "Supabase authentication is temporarily unavailable.");
+    const user = data.users.find((candidate) => candidate.email?.toLowerCase() === email);
+    if (user) return user;
+    if (data.users.length < 1000) return null;
+  }
+}
 
-  if (!user || !user.isActive || !(await bcrypt.compare(credentials.password, user.passwordHash))) {
+async function migrateLegacyAccount(email: string, password: string): Promise<AuthUser> {
+  const { data: legacyUser, error: lookupError } = await supabase.from("User")
+    .select("id,email,firstName,lastName,passwordHash,authUserId,isActive")
+    .eq("email", email).maybeSingle();
+  if (lookupError) throw new Error(`Could not load legacy account: ${lookupError.message}`);
+  if (!legacyUser || !legacyUser.isActive || !legacyUser.passwordHash || legacyUser.authUserId
+    || !(await bcrypt.compare(password, legacyUser.passwordHash))) {
     throw new HttpError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
   }
 
-  const { data: assignments, error: assignmentError } = await supabase.from("UserRole")
-    .select("roleId").eq("userId", user.id);
-  if (assignmentError) throw new Error(`Could not load account roles: ${assignmentError.message}`);
-  const roleIds = (assignments ?? []).map((assignment) => assignment.roleId);
-  const { data: roles, error: roleError } = roleIds.length
-    ? await supabase.from("Role").select("name").in("id", roleIds)
-    : { data: [], error: null };
-  if (roleError) throw new Error(`Could not load roles: ${roleError.message}`);
+  const userMetadata = { firstName: legacyUser.firstName, lastName: legacyUser.lastName };
+  const { data: created, error: createError } = await supabase.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: userMetadata,
+  });
+  let authUser: AuthUser;
+  let createdDuringMigration = false;
 
-  response.cookie(sessionCookie.name, createSessionToken(user.id), sessionCookie.options);
+  if (createError) {
+    const existingAuthUser = await findAuthUserByEmail(email);
+    if (!existingAuthUser) {
+      throw new HttpError(503, "ACCOUNT_MIGRATION_FAILED", "Could not migrate this account to Supabase Auth.");
+    }
+    const { data: updated, error: updateError } = await supabase.auth.admin.updateUserById(existingAuthUser.id, {
+      password,
+      email_confirm: true,
+      user_metadata: userMetadata,
+    });
+    if (updateError) {
+      throw new HttpError(503, "ACCOUNT_MIGRATION_FAILED", "Could not migrate this account to Supabase Auth.");
+    }
+    authUser = updated.user;
+  } else {
+    if (!created.user) {
+      throw new HttpError(503, "ACCOUNT_MIGRATION_FAILED", "Could not migrate this account to Supabase Auth.");
+    }
+    authUser = created.user;
+    createdDuringMigration = true;
+  }
+
+  const { data: linked, error: linkError } = await supabase.from("User")
+    .update({ authUserId: authUser.id, passwordHash: null, updatedAt: new Date().toISOString() })
+    .eq("id", legacyUser.id)
+    .is("authUserId", null)
+    .select("id")
+    .maybeSingle();
+  if (linkError || !linked) {
+    if (createdDuringMigration) {
+      const { error: cleanupError } = await supabase.auth.admin.deleteUser(authUser.id);
+      if (cleanupError) console.error("Could not remove incomplete Supabase Auth account:", cleanupError.code);
+    }
+    if (linkError) throw new Error(`Could not link migrated account: ${linkError.message}`);
+    throw new HttpError(409, "ACCOUNT_LINK_CONFLICT", "This account was linked to another authentication identity.");
+  }
+
+  return authUser;
+}
+
+router.post("/login", loginLimiter, async (request, response) => {
+  const credentials = loginSchema.parse(request.body);
+  const auth = createSupabaseAuthClient();
+  let { data, error } = await auth.auth.signInWithPassword(credentials);
+
+  if (error) {
+    if (error.code === "email_not_confirmed") {
+      throw new HttpError(403, "EMAIL_NOT_CONFIRMED", "Confirm your email before signing in.");
+    }
+    if (error.code !== "invalid_credentials") {
+      throw new HttpError(503, "AUTHENTICATION_UNAVAILABLE", "Supabase authentication is temporarily unavailable.");
+    }
+    const migratedUser = await migrateLegacyAccount(credentials.email, credentials.password);
+    const retry = await auth.auth.signInWithPassword(credentials);
+    if (retry.error || !retry.data.session) {
+      throw new HttpError(503, "ACCOUNT_MIGRATION_FAILED", "The account was migrated but could not start a session. Try signing in again.");
+    }
+    data = retry.data;
+    if (data.user.id !== migratedUser.id) {
+      throw new HttpError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
+    }
+  }
+
+  if (!data.session || !data.user) {
+    throw new HttpError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
+  }
+
+  const user = await findAppUserByAuthId(data.user.id) ?? await linkLegacyProfile(data.user);
+  if (!user.isActive) {
+    throw new HttpError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
+  }
+  const roles = await loadRoleNames(user.id);
+  setSessionCookies(response, data.session);
   response.json({
     user: {
       id: user.id,
       email: user.email,
       firstName: user.firstName,
       lastName: user.lastName,
-      roles: (roles ?? []).map((role) => role.name),
+      roles,
     },
   });
 });
 
 router.post("/register", loginLimiter, async (request, response) => {
   const input = registerSchema.parse(request.body);
-  const passwordHash = await bcrypt.hash(input.password, 12);
-  const id = randomUUID();
-  const now = new Date().toISOString();
-  const { data: user, error } = await supabase.from("User").insert({
-    id,
-    email: input.email,
-    passwordHash,
-    firstName: input.firstName,
-    lastName: input.lastName,
-    phone: input.phone ?? null,
-    isActive: true,
-    createdAt: now,
-    updatedAt: now,
-  }).select("id,email,firstName,lastName").single();
-  if (error) {
-    if (error.code === "23505") throw new HttpError(409, "EMAIL_IN_USE", "An account with this email already exists.");
-    throw new Error(`Could not create account: ${error.message}`);
-  }
-  const { data: customerRole, error: roleError } = await supabase.from("Role")
-    .select("id").eq("name", "customer").maybeSingle();
-  if (roleError) throw new Error(`Could not find customer role: ${roleError.message}`);
-  if (!customerRole) throw new HttpError(503, "ROLES_NOT_CONFIGURED", "Customer registration is not configured.");
-  const { error: assignmentError } = await supabase.from("UserRole").insert({
-    userId: id,
-    roleId: customerRole.id,
-  });
-  if (assignmentError) {
-    await supabase.from("User").delete().eq("id", id);
-    throw new Error(`Could not assign customer role: ${assignmentError.message}`);
+  const { data: existingProfile, error: profileLookupError } = await supabase.from("User")
+    .select("id").eq("email", input.email).maybeSingle();
+  if (profileLookupError) throw new Error(`Could not check existing account: ${profileLookupError.message}`);
+  if (existingProfile) {
+    throw new HttpError(409, "EMAIL_IN_USE", "An account with this email already exists. Sign in to migrate it.");
   }
 
-  response.status(201).json({ user: { ...user, roles: ["customer"] } });
+  const auth = createSupabaseAuthClient();
+  const { data, error } = await auth.auth.signUp({
+    email: input.email,
+    password: input.password,
+    options: {
+      data: { firstName: input.firstName, lastName: input.lastName, phone: input.phone ?? null },
+    },
+  });
+  if (error || !data.user || data.user.identities?.length === 0) {
+    if (error?.status === 422 || data.user?.identities?.length === 0) {
+      throw new HttpError(409, "EMAIL_IN_USE", "An account with this email already exists.");
+    }
+    throw new HttpError(503, "REGISTRATION_UNAVAILABLE", "Could not create an account with Supabase Auth.");
+  }
+
+  let user;
+  try {
+    user = await createCustomerProfile(data.user, input);
+  } catch (profileError) {
+    const { error: cleanupError } = await supabase.auth.admin.deleteUser(data.user.id);
+    if (cleanupError) console.error("Could not remove incomplete Supabase Auth account:", cleanupError.code);
+    throw profileError;
+  }
+
+  const roles = ["customer"];
+  if (data.session) setSessionCookies(response, data.session);
+  response.status(201).json({
+    user: {
+      id: user.id,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      roles,
+    },
+    confirmationRequired: !data.session,
+  });
 });
 
-router.post("/logout", (_request, response) => {
-  response.clearCookie(sessionCookie.name, sessionCookie.options);
+router.post("/logout", async (request, response) => {
+  const refreshToken = request.cookies?.marcheo_refresh as string | undefined;
+  clearSessionCookies(response);
+  if (refreshToken) {
+    const auth = createSupabaseAuthClient();
+    const { data, error } = await auth.auth.refreshSession({ refresh_token: refreshToken });
+    if (error && error.status !== 400) {
+      throw new HttpError(503, "LOGOUT_UNAVAILABLE", "Could not revoke the Supabase session. Please try again.");
+    }
+    if (data.session) {
+      const { error: logoutError } = await auth.auth.signOut({ scope: "local" });
+      if (logoutError) {
+        throw new HttpError(503, "LOGOUT_UNAVAILABLE", "Could not revoke the Supabase session. Please try again.");
+      }
+    }
+  }
   response.status(204).end();
 });
 

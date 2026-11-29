@@ -1,20 +1,19 @@
-import type { RequestHandler } from "express";
-import jwt, { type JwtPayload } from "jsonwebtoken";
+import type { RequestHandler, Response } from "express";
+import type { AuthSession, AuthUser } from "@supabase/supabase-js";
+import { findAppUserByAuthId, loadRoleNames } from "../auth-profile.js";
 import { config } from "../config.js";
-import { supabase } from "../database.js";
 import { HttpError } from "../http.js";
+import { createSupabaseAuthClient } from "../supabase-auth.js";
 
-const cookieName = "marcha_session";
+const accessCookieName = "marcheo_access";
+const refreshCookieName = "marcheo_refresh";
+const refreshMaxAge = 30 * 24 * 60 * 60 * 1000;
 
-export const sessionCookie = {
-  name: cookieName,
-  options: {
-    httpOnly: true,
-    secure: config.isProduction,
-    sameSite: "strict" as const,
-    path: "/",
-    maxAge: 8 * 60 * 60 * 1000,
-  },
+const cookieOptions = {
+  httpOnly: true,
+  secure: config.isProduction,
+  sameSite: "strict" as const,
+  path: "/",
 };
 
 declare global {
@@ -26,60 +25,71 @@ declare global {
   }
 }
 
-export const requireUser: RequestHandler = async (request, _response, next) => {
-  const token = request.cookies?.[cookieName] as string | undefined;
-  if (!token) {
+export function setSessionCookies(response: Response, session: AuthSession): void {
+  response.cookie(accessCookieName, session.access_token, {
+    ...cookieOptions,
+    maxAge: session.expires_in * 1000,
+  });
+  response.cookie(refreshCookieName, session.refresh_token, {
+    ...cookieOptions,
+    maxAge: refreshMaxAge,
+  });
+  response.clearCookie("marcha_session", cookieOptions);
+}
+
+export function clearSessionCookies(response: Response): void {
+  response.clearCookie(accessCookieName, cookieOptions);
+  response.clearCookie(refreshCookieName, cookieOptions);
+  response.clearCookie("marcha_session", cookieOptions);
+}
+
+export const requireUser: RequestHandler = async (request, response, next) => {
+  const accessToken = request.cookies?.[accessCookieName] as string | undefined;
+  const refreshToken = request.cookies?.[refreshCookieName] as string | undefined;
+  if (!accessToken && !refreshToken) {
     next(new HttpError(401, "AUTHENTICATION_REQUIRED", "Please sign in to continue."));
     return;
   }
-  let secret: string;
+
+  const auth = createSupabaseAuthClient();
+  let authUser: AuthUser | null = null;
   try {
-    secret = requireJwtSecret();
+    if (accessToken) {
+      const { data, error } = await auth.auth.getUser(accessToken);
+      if (!error) authUser = data.user;
+    }
+
+    if (!authUser && refreshToken) {
+      const { data, error } = await auth.auth.refreshSession({ refresh_token: refreshToken });
+      if (!error && data.session) {
+        authUser = data.user;
+        setSessionCookies(response, data.session);
+      }
+    }
   } catch (error) {
     next(error);
     return;
   }
 
-  let userId: string;
-  try {
-    const payload = jwt.verify(token, secret, { issuer: "marcha-api" });
-    if (typeof payload === "string" || typeof payload.sub !== "string") {
-      throw new Error("Invalid session.");
-    }
-    userId = payload.sub;
-  } catch {
+  if (!authUser) {
+    clearSessionCookies(response);
     next(new HttpError(401, "INVALID_SESSION", "Your session is invalid or has expired."));
     return;
   }
 
-  const { data: user, error: userError } = await supabase.from("User")
-    .select("id,isActive").eq("id", userId).maybeSingle();
-  if (userError) {
-    next(new Error(`Could not validate session: ${userError.message}`));
-    return;
+  try {
+    const user = await findAppUserByAuthId(authUser.id);
+    if (!user?.isActive) {
+      clearSessionCookies(response);
+      next(new HttpError(401, "INVALID_SESSION", "Your account is inactive or your session has expired."));
+      return;
+    }
+    request.userId = user.id;
+    request.roleNames = await loadRoleNames(user.id);
+    next();
+  } catch (error) {
+    next(error);
   }
-  if (!user?.isActive) {
-    next(new HttpError(401, "INVALID_SESSION", "Your account is inactive or your session has expired."));
-    return;
-  }
-
-  const { data: assignments, error: assignmentsError } = await supabase.from("UserRole")
-    .select("roleId").eq("userId", userId);
-  if (assignmentsError) {
-    next(new Error(`Could not load user roles: ${assignmentsError.message}`));
-    return;
-  }
-  const roleIds = (assignments ?? []).map((assignment) => assignment.roleId);
-  const { data: roles, error: rolesError } = roleIds.length
-    ? await supabase.from("Role").select("name").in("id", roleIds)
-    : { data: [], error: null };
-  if (rolesError) {
-    next(new Error(`Could not load roles: ${rolesError.message}`));
-    return;
-  }
-  request.userId = user.id;
-  request.roleNames = (roles ?? []).map((role) => role.name);
-  next();
 };
 
 export const requireAdmin: RequestHandler = (request, _response, next) => {
@@ -89,24 +99,3 @@ export const requireAdmin: RequestHandler = (request, _response, next) => {
   }
   next();
 };
-
-export function createSessionToken(userId: string): string {
-  const secret = requireJwtSecret();
-  return jwt.sign({ sub: userId }, secret, {
-    expiresIn: "8h",
-    issuer: "marcha-api",
-  });
-}
-
-export function readSessionSubject(payload: string | JwtPayload): string | null {
-  return typeof payload === "string" || typeof payload.sub !== "string" ? null : payload.sub;
-}
-
-function requireJwtSecret(): string {
-  if (config.JWT_SECRET) return config.JWT_SECRET;
-  throw new HttpError(
-    503,
-    "AUTHENTICATION_NOT_CONFIGURED",
-    "Authentication is unavailable until JWT_SECRET is configured on the server.",
-  );
-}

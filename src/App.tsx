@@ -571,7 +571,10 @@ function AccountPage() {
         const [firstName, ...lastParts] = String(values.get("firstName")).trim().split(/\s+/);
         const lastName = lastParts.join(" ") || firstName;
         const phone = String(values.get("phone") ?? "").trim();
-        await apiRequest("/api/auth/register", {
+        const result = await apiRequest<{
+          user: { firstName: string; lastName: string; email: string };
+          confirmationRequired: boolean;
+        }>("/api/auth/register", {
           method: "POST",
           body: JSON.stringify({
             firstName,
@@ -581,6 +584,14 @@ function AccountPage() {
             ...(phone ? { phone } : {}),
           }),
         });
+        if (result.confirmationRequired) {
+          setFormMode("login");
+          setMessage("Compte créé. Consultez votre e-mail pour le confirmer avant de vous connecter.");
+        } else {
+          setUser(result.user);
+          setMessage("Compte créé.");
+        }
+        return;
       }
       const { user: current } = await apiRequest<{ user: { firstName: string; lastName: string; email: string } }>("/api/auth/login", {
         method: "POST",

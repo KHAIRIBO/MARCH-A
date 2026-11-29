@@ -12,9 +12,9 @@ Requirements: Node.js 20+ and npm.
    npm install
    ```
 
-2. Copy `.env.example` to `.env`. Set `SUPABASE_SECRET_KEY` to a newly rotated server-only key from the Supabase dashboard. Set `JWT_SECRET` to a random value of at least 32 characters. Never put the secret key in frontend variables or source control.
+2. Copy `.env.example` to `.env`. Set `SUPABASE_ANON_KEY` to the project's public anon/publishable key and `SUPABASE_SECRET_KEY` to a server-only key. Never put the secret key in frontend variables or source control.
 
-3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies, atomic checkout functions, and the public `marcheo-assets` Storage bucket; they do not delete existing records.
+3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies, atomic checkout functions, the public `marcheo-assets` Storage bucket, and Supabase Auth identity mapping; they do not delete existing records.
 
 4. Seed only missing roles and marketplace categories:
 
@@ -24,6 +24,7 @@ Requirements: Node.js 20+ and npm.
 
    No sample products, orders, users, or sales are created.
    To grant admin privileges, register an account first, set `ADMIN_EMAIL` to its email in `.env`, then rerun the seed. The seed promotes only that account and does not create or alter its password.
+   Existing accounts keep their profiles and roles; after applying the identity migration, their first successful legacy-password login links them to Supabase Auth.
 
 5. Start the website and API:
 
@@ -51,8 +52,8 @@ The Vite storefront is built as a static site. `vercel.json` routes `/api/*` req
 Configure these variables for the Vercel deployment; `.env` on your computer is not uploaded automatically:
 
 - `SUPABASE_URL` (or `NEXT_PUBLIC_SUPABASE_URL`)
+- `SUPABASE_ANON_KEY` (or `SUPABASE_PUBLISHABLE_KEY` / `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`; used by the server for Supabase Auth)
 - `SUPABASE_SECRET_KEY` (server-only; never use a `NEXT_PUBLIC_` prefix)
-- `JWT_SECRET` (random value of at least 32 characters)
 - `CLIENT_ORIGIN` (optional exact site origin override; Vercel production and deployment URLs are also allowed automatically)
 
-Redeploy after adding or changing environment variables. Apply the `marcheo-assets` Storage migration before uploading product or category images.
+The API uses Supabase Auth sessions and no longer requires a local `JWT_SECRET`. Apply the Supabase Auth identity migration before deploying this version. Set the Supabase Auth Site URL to the deployed storefront URL so confirmation emails return to the correct site. Redeploy after changing environment variables. Apply the `marcheo-assets` Storage migration before uploading product or category images.
