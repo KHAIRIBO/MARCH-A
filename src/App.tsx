@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -13,63 +13,272 @@ import {
   Mail,
   MapPin,
   Menu,
+  Minus,
   PackageCheck,
+  Plus,
   Search,
   ShieldCheck,
   ShoppingBasket,
   ShoppingCart,
   SlidersHorizontal,
   Sparkles,
+  Trash2,
   Truck,
   UserRound,
   X,
 } from "lucide-react";
-import { categories, formatPrice, products, type Category, type Product } from "./data";
+import { ApiError, apiRequest, fetchCategories, fetchProducts, mapProduct, type ApiProduct } from "./api";
+import { formatPrice, type Category, type Product } from "./data";
+import { translate, type Language } from "./i18n";
+import AdminDashboard from "./AdminDashboard";
 
-type View = "home" | "catalog" | "product" | "cart" | "favorites" | "account";
+type View = "home" | "catalog" | "product" | "cart" | "favorites" | "account" | "admin";
+type LanguageContextValue = {
+  language: Language;
+  t: (text: string) => string;
+  toggleLanguage: () => void;
+};
+
+type CartLine = { productId: string; quantity: number };
+type Address = {
+  id: string;
+  label?: string | null;
+  recipient: string;
+  phone: string;
+  street: string;
+  city: string;
+  postalCode?: string | null;
+  region: string;
+};
+type DeliveryZone = { id: string; name: string; city: string; feeTnd: number; isActive: boolean };
+type CustomerOrder = {
+  id: string;
+  orderNumber: string;
+  status: string;
+  subtotalTnd: number;
+  deliveryFeeTnd: number;
+  totalTnd: number;
+};
+type CartContextValue = { addToCart: (product: Product) => void; quantities: Record<string, number> };
+
+const LanguageContext = createContext<LanguageContextValue | null>(null);
+const CartContext = createContext<CartContextValue | null>(null);
+
+function useLanguage() {
+  const context = useContext(LanguageContext);
+  if (!context) throw new Error("Language context is missing.");
+  return context;
+}
+
+function useCart() {
+  const context = useContext(CartContext);
+  if (!context) throw new Error("Cart context is missing.");
+  return context;
+}
+
+function readCartLines(): CartLine[] {
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem("marcheo-cart") ?? "[]");
+    if (!Array.isArray(saved)) return [];
+    return saved.filter((line): line is CartLine =>
+      typeof line?.productId === "string" &&
+      line.productId.length > 0 &&
+      typeof line?.quantity === "number" &&
+      Number.isFinite(line.quantity) &&
+      line.quantity > 0,
+    );
+  } catch {
+    return [];
+  }
+}
 
 function readLocation() {
   const path = window.location.pathname;
+  if (path === "/admin" || path.startsWith("/admin/")) return { view: "admin" as const, productId: null };
   if (path === "/" || path === "/accueil") return { view: "home" as const, productId: null };
   if (path === "/marche") return { view: "catalog" as const, productId: null };
   if (path === "/panier") return { view: "cart" as const, productId: null };
   if (path === "/favoris") return { view: "favorites" as const, productId: null };
   if (path === "/compte") return { view: "account" as const, productId: null };
-  const productMatch = path.match(/^\/produits\/(\d+)$/);
-  if (productMatch) return { view: "product" as const, productId: Number(productMatch[1]) };
+  const productMatch = path.match(/^\/produits\/([^/]+)$/);
+  if (productMatch) return { view: "product" as const, productId: decodeURIComponent(productMatch[1]) };
   return { view: "home" as const, productId: null };
 }
 
 function Logo({ inverse = false, onClick }: { inverse?: boolean; onClick?: () => void }) {
+  const { t } = useLanguage();
   return (
-    <a className={`brand ${inverse ? "brand-inverse" : ""}`} href="#home" onClick={onClick} aria-label="MARCHÉO, accueil">
-      <span className="brand-mark" aria-hidden="true">
-        <span>M</span>
-        <i />
-      </span>
-      <span className="brand-word">MARCHÉO<span className="brand-period">.</span></span>
+    <a className={`brand ${inverse ? "brand-inverse" : ""}`} href="#home" onClick={onClick} aria-label={t("MARCHÉO, accueil")}>
+      <img className="brand-image" src="/marcheo-wordmark.jpg" alt="" />
     </a>
   );
 }
 
 function App() {
+  const [language, setLanguage] = useState<Language>(() =>
+    window.localStorage.getItem("marcheo-language") === "ar" ? "ar" : "fr",
+  );
+  const t = useMemo(() => (text: string) => translate(text, language), [language]);
+  const toggleLanguage = () => setLanguage((current) => current === "fr" ? "ar" : "fr");
+  const languageContext = useMemo(
+    () => ({ language, t, toggleLanguage }),
+    [language, t],
+  );
   const [view, setView] = useState<View>(() => readLocation().view);
-  const [activeCategory, setActiveCategory] = useState<Category>("Tout");
+  const [activeCategory, setActiveCategory] = useState("Tout");
   const [sortOrder, setSortOrder] = useState<"relevance" | "name" | "price">("relevance");
   const [search, setSearch] = useState("");
-  const [selectedProductId, setSelectedProductId] = useState<number | null>(() => readLocation().productId);
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(() => readLocation().productId);
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [catalogError, setCatalogError] = useState("");
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
-  const [favoriteIds, setFavoriteIds] = useState<number[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+  const [cartLines, setCartLines] = useState<CartLine[]>(readCartLines);
+  const [cartProducts, setCartProducts] = useState<Record<string, Product>>({});
+  const [cartProductErrors, setCartProductErrors] = useState<Record<string, string>>({});
+  const [cartHydrationRetry, setCartHydrationRetry] = useState(0);
+  const [cartNotice, setCartNotice] = useState("");
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [newsletterMessage, setNewsletterMessage] = useState("");
-  const selectedProduct = products.find((product) => product.id === selectedProductId) ?? null;
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem("marcheo-favorites");
+    if (!saved) return;
+    try {
+      const ids: unknown = JSON.parse(saved);
+      if (Array.isArray(ids) && ids.every((id) => typeof id === "string")) setFavoriteIds(ids);
+    } catch {
+      window.localStorage.removeItem("marcheo-favorites");
+    }
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem("marcheo-favorites", JSON.stringify(favoriteIds));
+  }, [favoriteIds]);
+  useEffect(() => {
+    window.localStorage.setItem("marcheo-cart", JSON.stringify(cartLines));
+  }, [cartLines]);
+  useEffect(() => {
+    if (!cartNotice) return;
+    const timer = window.setTimeout(() => setCartNotice(""), 3000);
+    return () => window.clearTimeout(timer);
+  }, [cartNotice]);
+  const cartProductIdsToLoad = JSON.stringify(
+    cartLines.map((line) => line.productId).filter((id) => !cartProducts[id] && !cartProductErrors[id]).sort(),
+  );
+  useEffect(() => {
+    const controller = new AbortController();
+    const ids = JSON.parse(cartProductIdsToLoad) as string[];
+    ids.forEach((id) => {
+      apiRequest<{ product: ApiProduct }>(`/api/products/${encodeURIComponent(id)}`, { signal: controller.signal })
+        .then(({ product }) => {
+          setCartProducts((current) => ({ ...current, [id]: mapProduct(product) }));
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) {
+            setCartProductErrors((current) => ({
+              ...current,
+              [id]: error instanceof Error ? error.message : "The product could not be loaded.",
+            }));
+          }
+        });
+    });
+    return () => controller.abort();
+  }, [cartProductIdsToLoad, cartHydrationRetry]);
+  useEffect(() => {
+    document.documentElement.lang = language === "ar" ? "ar-TN" : "fr";
+    document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+    document.title = `MARCHÉO — ${t("Tous vos produits. Un seul marché.")}`;
+    const description = document.querySelector('meta[name="description"]');
+    if (description) {
+      description.setAttribute(
+        "content",
+        `MARCHÉO — ${t("Tous vos produits. Un seul marché.")} ${t("Découvrez le concept d'une marketplace alimentaire pensée pour le Grand Tunis.")}`,
+      );
+    }
+    window.localStorage.setItem("marcheo-language", language);
+  }, [language, t]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCategories(controller.signal)
+      .then(setCategories)
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCatalogError(error instanceof Error ? error.message : "The catalogue could not be loaded.");
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const activeCategorySlug = view === "catalog"
+      ? categories.find((category) => category.name === activeCategory)?.slug
+      : undefined;
+    const query = view === "home" || view === "catalog" ? search : "";
+    const sort = view === "home" || sortOrder === "relevance" ? "featured" : sortOrder;
+    const timer = window.setTimeout(() => {
+      setCatalogLoading(true);
+      setCatalogError("");
+      fetchProducts({
+        search: query,
+        categorySlug: activeCategorySlug,
+        sort,
+        page: 1,
+        pageSize: 24,
+        signal: controller.signal,
+      }).then((result) => {
+        setCatalogProducts(result.products);
+        setPage(1);
+        setTotalPages(result.pagination.pages);
+      }).catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCatalogError(error instanceof Error ? error.message : "The catalogue could not be loaded.");
+        }
+      }).finally(() => {
+        if (!controller.signal.aborted) setCatalogLoading(false);
+      });
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [activeCategory, categories, search, sortOrder, view]);
+
+  useEffect(() => {
+    if (
+      view !== "product" ||
+      !selectedProductId ||
+      selectedProduct?.id === selectedProductId ||
+      selectedProduct?.slug === selectedProductId
+    ) return;
+    const controller = new AbortController();
+    apiRequest<{ product: ApiProduct }>(`/api/products/${encodeURIComponent(selectedProductId)}`, {
+      signal: controller.signal,
+    }).then(({ product }) => {
+      setSelectedProduct(mapProduct(product));
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setCatalogError(error instanceof Error ? error.message : "The product could not be loaded.");
+        }
+      });
+    return () => controller.abort();
+  }, [selectedProduct?.id, selectedProductId, view]);
 
   useEffect(() => {
     const handlePopState = () => {
       const location = readLocation();
       setView(location.view);
       setSelectedProductId(location.productId);
+      if (location.view !== "product") setSelectedProduct(null);
       window.scrollTo({ top: 0 });
     };
     window.addEventListener("popstate", handlePopState);
@@ -83,81 +292,141 @@ function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const filteredProducts = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase("fr");
-    const matched = products.filter((product) => {
-      const matchesCategory = activeCategory === "Tout" || product.category === activeCategory;
-      const matchesSearch =
-        !query ||
-        `${product.name} ${product.category} ${product.origin ?? ""}`.toLocaleLowerCase("fr").includes(query);
-      return matchesCategory && matchesSearch;
-    });
-    if (sortOrder === "name") return [...matched].sort((a, b) => a.name.localeCompare(b.name, "fr"));
-    if (sortOrder === "price") return [...matched].sort((a, b) => (a.price ?? Number.MAX_VALUE) - (b.price ?? Number.MAX_VALUE));
-    return matched;
-  }, [activeCategory, search, sortOrder]);
+  const filteredProducts = catalogProducts;
 
-  const showCatalog = (category: Category = "Tout") => {
-    setActiveCategory(category);
+  const showCatalog = (category?: string) => {
+    setActiveCategory(category ?? "Tout");
     navigate("catalog", "/marche");
   };
 
   const goHome = () => {
     navigate("home", "/accueil");
     setActiveCategory("Tout");
+    setSearch("");
   };
 
   const openProduct = (product: Product) => {
     setSelectedProductId(product.id);
-    navigate("product", `/produits/${product.id}`);
+    setSelectedProduct(product);
+    navigate("product", `/produits/${encodeURIComponent(product.slug)}`);
   };
 
-  const toggleFavorite = (productId: number) => {
+  const toggleFavorite = (productId: string) => {
     setFavoriteIds((current) =>
       current.includes(productId) ? current.filter((id) => id !== productId) : [...current, productId],
     );
   };
 
+  const addToCart = (product: Product) => {
+    if (product.availability !== "in_stock" || product.availableQuantity < product.minOrderQty) {
+      setCartNotice(t("Ce produit n'est pas disponible en quantité suffisante."));
+      return;
+    }
+    const existing = cartLines.find((line) => line.productId === product.id);
+    if (existing && existing.quantity + product.minOrderQty > product.availableQuantity) {
+      setCartNotice(t("La quantité disponible pour ce produit est déjà dans votre panier."));
+      return;
+    }
+    setCartProducts((current) => ({ ...current, [product.id]: product }));
+    setCartLines((current) => {
+      const line = current.find((item) => item.productId === product.id);
+      return line
+        ? current.map((item) => item.productId === product.id
+          ? { ...item, quantity: item.quantity + product.minOrderQty }
+          : item)
+        : [...current, { productId: product.id, quantity: product.minOrderQty }];
+    });
+    setCartNotice(t("Produit ajouté au panier."));
+  };
+  const cartContext = useMemo(() => ({
+    addToCart,
+    quantities: Object.fromEntries(cartLines.map((line) => [line.productId, line.quantity])),
+  }), [cartLines, language]);
+  const removeFromCart = (productId: string) => {
+    setCartLines((current) => current.filter((line) => line.productId !== productId));
+    setCartNotice("");
+  };
+  const updateCartQuantity = (productId: string, quantity: number) => {
+    if (!Number.isFinite(quantity) || quantity <= 0) {
+      removeFromCart(productId);
+      return;
+    }
+    setCartLines((current) => current.map((line) => line.productId === productId ? { ...line, quantity } : line));
+  };
+
   const submitNewsletter = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!newsletterEmail.trim()) return;
-    setNewsletterMessage("La newsletter n'est pas encore connectée : aucune inscription n'a été envoyée.");
+    setNewsletterMessage(t("La newsletter n'est pas encore connectée : aucune inscription n'a été envoyée."));
   };
 
+  const loadMoreProducts = async () => {
+    if (catalogLoading || page >= totalPages) return;
+    setCatalogLoading(true);
+    try {
+      const categorySlug = view === "catalog"
+        ? categories.find((category) => category.name === activeCategory)?.slug
+        : undefined;
+      const result = await fetchProducts({
+        search: view === "home" || view === "catalog" ? search : "",
+        categorySlug,
+        sort: view === "home" || sortOrder === "relevance" ? "featured" : sortOrder,
+        page: page + 1,
+        pageSize: 24,
+      });
+      setCatalogProducts((current) => [...current, ...result.products]);
+      setPage(result.pagination.page);
+    } catch (error) {
+      setCatalogError(error instanceof Error ? error.message : "The catalogue could not be loaded.");
+    } finally {
+      setCatalogLoading(false);
+    }
+  };
+
+  if (view === "admin") return <AdminDashboard />;
+
   return (
+    <LanguageContext.Provider value={languageContext}>
+    <CartContext.Provider value={cartContext}>
     <div className="site-shell">
       <div className="announcement">
-        <span>Le marché, à portée de main.</span>
-        <span className="announcement-detail">Catalogue de démonstration · vente et livraison non activées</span>
+        <span>{t("Le marché, à portée de main.")}</span>
+        <span className="announcement-detail">{t("Catalogue alimenté par les produits publiés.")}</span>
       </div>
 
       <header className="site-header">
         <div className="header-inner">
-          <button className="mobile-menu-button icon-button" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label={mobileMenuOpen ? "Fermer le menu" : "Ouvrir le menu"} aria-expanded={mobileMenuOpen}>
+          <button className="mobile-menu-button icon-button" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label={t(mobileMenuOpen ? "Fermer le menu" : "Ouvrir le menu")} aria-expanded={mobileMenuOpen}>
             {mobileMenuOpen ? <X size={21} /> : <Menu size={21} />}
           </button>
           <Logo onClick={goHome} />
-          <nav className={`main-nav ${mobileMenuOpen ? "main-nav-open" : ""}`} aria-label="Navigation principale">
-            <button className={view === "home" ? "nav-link active" : "nav-link"} onClick={goHome}>Accueil</button>
-            <button className={view === "catalog" || view === "product" ? "nav-link active" : "nav-link"} onClick={() => showCatalog()}>Tous les produits</button>
+          <nav className={`main-nav ${mobileMenuOpen ? "main-nav-open" : ""}`} aria-label={t("Navigation principale")}>
+            <button className={view === "home" ? "nav-link active" : "nav-link"} onClick={goHome}>{t("Accueil")}</button>
+            <button className={view === "catalog" || view === "product" ? "nav-link active" : "nav-link"} onClick={() => showCatalog()}>{t("Tous les produits")}</button>
             <div className="category-nav">
-              <button className="nav-link category-nav-trigger" aria-expanded={categoryMenuOpen} onClick={() => setCategoryMenuOpen(!categoryMenuOpen)}>Catégories <ChevronDown size={13} /></button>
-              {categoryMenuOpen && <div className="category-menu">{categories.map((category) => <button key={category.name} onClick={() => { setCategoryMenuOpen(false); showCatalog(category.name); }}>{category.name}<ArrowRight size={13} /></button>)}</div>}
+              <button className="nav-link category-nav-trigger" aria-expanded={categoryMenuOpen} onClick={() => setCategoryMenuOpen(!categoryMenuOpen)}>{t("Catégories")} <ChevronDown size={13} /></button>
+              {categoryMenuOpen && <div className="category-menu">{categories.map((category) => <button key={category.id} onClick={() => { setCategoryMenuOpen(false); showCatalog(category.name); }}>{t(category.name)}<ArrowRight size={13} /></button>)}</div>}
             </div>
-            <button className={view === "favorites" ? "nav-link active" : "nav-link"} onClick={() => navigate("favorites", "/favoris")}>Mes favoris</button>
+            <button className={view === "favorites" ? "nav-link active" : "nav-link"} onClick={() => navigate("favorites", "/favoris")}>{t("Mes favoris")}</button>
           </nav>
           <div className="header-actions">
-            <button className="header-search" onClick={() => showCatalog()} aria-label="Rechercher un produit"><Search size={18} /></button>
-            <button className="header-favorites" onClick={() => navigate("favorites", "/favoris")} aria-label={`Mes favoris, ${favoriteIds.length} produit(s)`}><Heart size={18} /><span>{favoriteIds.length}</span></button>
-            <button className="header-account" onClick={() => navigate("account", "/compte")} aria-label="Mon compte"><UserRound size={17} /></button>
-            <button className="header-cart" onClick={() => navigate("cart", "/panier")} aria-label="Panier, 0 article"><ShoppingCart size={18} /><span>0</span></button>
+            <button className="language-switch" onClick={toggleLanguage} aria-label={t(language === "fr" ? "Switch to Arabic" : "Switch to French")} lang={language === "fr" ? "ar" : "fr"}>{language === "fr" ? "العربية" : "Français"}</button>
+            <button className="header-search" onClick={() => showCatalog()} aria-label={t("Rechercher un produit")}><Search size={18} /></button>
+            <button className="header-favorites" onClick={() => navigate("favorites", "/favoris")} aria-label={`${t("Mes favoris")}, ${favoriteIds.length} ${t("produit(s)")}`}><Heart size={18} /><span>{favoriteIds.length}</span></button>
+            <button className="header-account" onClick={() => navigate("account", "/compte")} aria-label={t("Mon compte")}><UserRound size={17} /></button>
+            <button className="header-cart" onClick={() => navigate("cart", "/panier")} aria-label={`${t("Panier")}, ${cartLines.length} ${t("produit(s)")}`}><ShoppingCart size={18} /><span>{cartLines.length}</span></button>
           </div>
         </div>
       </header>
 
       <main>
+        {cartNotice && <p className="cart-notice" role="status">{cartNotice}</p>}
+        {catalogError && <p className="api-alert" role="alert">{t("Impossible de charger le catalogue depuis le serveur.")} {catalogError}</p>}
         {view === "home" ? (
           <HomePage
+            categories={categories}
+            products={catalogProducts}
+            loading={catalogLoading}
             search={search}
             setSearch={setSearch}
             showCatalog={showCatalog}
@@ -167,6 +436,10 @@ function App() {
           />
         ) : view === "catalog" ? (
           <CatalogPage
+            categories={categories}
+            loading={catalogLoading}
+            hasMore={page < totalPages}
+            onLoadMore={loadMoreProducts}
             activeCategory={activeCategory}
             setActiveCategory={setActiveCategory}
             search={search}
@@ -182,25 +455,48 @@ function App() {
         ) : view === "product" && selectedProduct ? (
           <ProductPage
             product={selectedProduct}
-            relatedProducts={products.filter((product) => product.id !== selectedProduct.id && product.category === selectedProduct.category).slice(0, 3)}
+            relatedProducts={catalogProducts.filter((product) => product.id !== selectedProduct.id && product.category === selectedProduct.category).slice(0, 3)}
             openProduct={openProduct}
             showCatalog={showCatalog}
             favoriteIds={favoriteIds}
             toggleFavorite={toggleFavorite}
           />
+        ) : view === "product" ? (
+          <div className="empty-results"><Search size={24} /><h2>{t(catalogLoading ? "Chargement du produit…" : "Ce produit n'est pas disponible.")}</h2><button className="button button-dark" onClick={() => showCatalog()}>{t("Voir le catalogue")} <ArrowRight size={16} /></button></div>
         ) : view === "favorites" ? (
           <FavoritesPage
-            favorites={products.filter((product) => favoriteIds.includes(product.id))}
+            favorites={catalogProducts.filter((product) => favoriteIds.includes(product.id))}
             openProduct={openProduct}
             toggleFavorite={toggleFavorite}
             showCatalog={showCatalog}
           />
         ) : view === "cart" ? (
-          <CartPage showCatalog={showCatalog} />
+          <CartPage
+            lines={cartLines}
+            products={cartProducts}
+            productErrors={cartProductErrors}
+            onRetryProduct={(productId) => {
+              setCartProductErrors((current) => {
+                const next = { ...current };
+                delete next[productId];
+                return next;
+              });
+              setCartHydrationRetry((current) => current + 1);
+            }}
+            onQuantityChange={updateCartQuantity}
+            onRemove={removeFromCart}
+            onOrderPlaced={() => setCartLines([])}
+            showCatalog={showCatalog}
+            goToAccount={() => navigate("account", "/compte")}
+          />
         ) : view === "account" ? (
           <AccountPage />
         ) : (
           <CatalogPage
+            categories={categories}
+            loading={catalogLoading}
+            hasMore={page < totalPages}
+            onLoadMore={loadMoreProducts}
             activeCategory={activeCategory}
             setActiveCategory={setActiveCategory}
             search={search}
@@ -218,14 +514,14 @@ function App() {
         {view === "home" && <section className="newsletter-section" id="newsletter">
           <div className="newsletter-icon"><Sparkles size={20} /></div>
           <div className="newsletter-copy">
-            <span className="eyebrow">Une place au premier rang</span>
-            <h2>Suivez l'ouverture de <em>MARCHÉO.</em></h2>
-            <p>Les inscriptions newsletter seront activées au lancement.</p>
+            <span className="eyebrow">{t("Une place au premier rang")}</span>
+            <h2>{t("Suivez l'ouverture de")} <em>MARCHÉO.</em></h2>
+            <p>{t("Les inscriptions newsletter seront activées au lancement.")}</p>
           </div>
           <form className="newsletter-form" onSubmit={submitNewsletter}>
-            <label className="visually-hidden" htmlFor="newsletter-email">Votre adresse e-mail</label>
-            <input id="newsletter-email" type="email" placeholder="Newsletter non connectée" value={newsletterEmail} onChange={(event) => setNewsletterEmail(event.target.value)} required />
-            <button type="submit" aria-label="S'inscrire à la newsletter"><ArrowRight size={18} /></button>
+            <label className="visually-hidden" htmlFor="newsletter-email">{t("Votre adresse e-mail")}</label>
+            <input id="newsletter-email" type="email" placeholder={t("Newsletter non connectée")} value={newsletterEmail} onChange={(event) => setNewsletterEmail(event.target.value)} required />
+            <button type="submit" aria-label={t("S'inscrire à la newsletter")}><ArrowRight size={18} /></button>
             {newsletterMessage && <span className="newsletter-feedback" role="status">{newsletterMessage}</span>}
           </form>
         </section>}
@@ -233,47 +529,129 @@ function App() {
 
       <Footer showCatalog={showCatalog} goHome={goHome} />
     </div>
+    </CartContext.Provider>
+    </LanguageContext.Provider>
   );
 }
 
 function AccountPage() {
+  const { t } = useLanguage();
   const [formMode, setFormMode] = useState<"login" | "register">("login");
   const [message, setMessage] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [user, setUser] = useState<{ firstName: string; lastName: string; email: string } | null>(null);
+  const [orders, setOrders] = useState<{ id: string; orderNumber: string; status: string; totalTnd: number; createdAt: string }[]>([]);
 
-  const submitLogin = (event: React.FormEvent<HTMLFormElement>) => {
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<{ user: { firstName: string; lastName: string; email: string } }>("/api/auth/me", { signal: controller.signal })
+      .then(({ user: current }) => {
+        setUser(current);
+        return apiRequest<{ orders: typeof orders }>("/api/customer/orders", { signal: controller.signal });
+      })
+      .then((result) => setOrders(result.orders))
+      .catch((error: unknown) => {
+        if (!(error instanceof ApiError && error.status === 401)) {
+          setMessage(error instanceof Error ? error.message : t("Le compte n'a pas pu être chargé."));
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  const submitLogin = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setMessage("L'authentification n'est pas encore connectée. Aucun compte ni mot de passe n'a été enregistré.");
+    setBusy(true);
+    setMessage("");
+    const values = new FormData(event.currentTarget);
+    const email = String(values.get("email"));
+    const password = String(values.get("password"));
+    try {
+      if (formMode === "register") {
+        const [firstName, ...lastParts] = String(values.get("firstName")).trim().split(/\s+/);
+        const lastName = lastParts.join(" ") || firstName;
+        const phone = String(values.get("phone") ?? "").trim();
+        await apiRequest("/api/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            firstName,
+            lastName,
+            email,
+            password,
+            ...(phone ? { phone } : {}),
+          }),
+        });
+      }
+      const { user: current } = await apiRequest<{ user: { firstName: string; lastName: string; email: string } }>("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      setUser(current);
+      setMessage(t("Connexion réussie."));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : t("La connexion a échoué."));
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const logout = async () => {
+    setBusy(true);
+    try {
+      await apiRequest("/api/auth/logout", { method: "POST" });
+      setUser(null);
+      setOrders([]);
+      setMessage(t("Vous êtes déconnecté."));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : t("La déconnexion a échoué."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (user) {
+    return (
+      <section className="utility-page">
+        <div className="catalog-topline"><span>{t("VOTRE ESPACE MARCHÉO")}</span><span>{user.email}</span></div>
+        <div className="catalog-title"><div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div><button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button></div>
+        <section className="admin-panel"><h2>{t("Historique des commandes")}</h2>{orders.length ? orders.map((order) => <p className="admin-list-row" key={order.id}><span>{order.orderNumber} · {new Date(order.createdAt).toLocaleDateString("fr-TN")} · {t(order.status)}</span><strong>{formatPrice(order.totalTnd)}</strong></p>) : <p>{t("Aucune commande enregistrée.")}</p>}</section>
+        {message && <p className="access-message" role="status">{message}</p>}
+      </section>
+    );
+  }
 
   return (
     <section className="account-page">
-      <div className="account-intro"><span className="eyebrow">Votre espace MARCHÉO</span><h1>Le marché est<br /><em>à vous.</em></h1><p>Connectez-vous pour retrouver vos informations et suivre vos commandes lorsque ces services seront disponibles.</p><div className="account-note"><ShieldCheck size={17} /> La navigation et le catalogue restent accessibles sans compte.</div></div>
+      <div className="account-intro"><span className="eyebrow">{t("Votre espace MARCHÉO")}</span><h1>{t("Le marché est")}<br /><em>{t("à vous.")}</em></h1><p>{t("Connectez-vous pour consulter votre compte et retrouver vos commandes.")}</p><div className="account-note"><ShieldCheck size={17} /> {t("Vos identifiants sont vérifiés par le serveur MARCHÉO.")}</div></div>
       <section className="account-card">
         <div className="access-heading">
-          <span className="eyebrow">{formMode === "login" ? "Heureux de vous retrouver" : "Rejoindre MARCHÉO"}</span>
-          <h2>{formMode === "login" ? "Se connecter" : "Créer un compte"}</h2>
-          <p>{formMode === "login" ? "Entrez vos identifiants pour continuer." : "L'inscription sera activée avec le compte client."}</p>
+          <span className="eyebrow">{t(formMode === "login" ? "Heureux de vous retrouver" : "Rejoindre MARCHÉO")}</span>
+          <h2>{t(formMode === "login" ? "Se connecter" : "Créer un compte")}</h2>
+          <p>{t(formMode === "login" ? "Entrez vos identifiants pour continuer." : "Créez un compte client pour continuer.")}</p>
         </div>
-        <div className="access-tabs" role="tablist" aria-label="Accès au compte">
-          <button role="tab" aria-selected={formMode === "login"} className={formMode === "login" ? "access-tab selected" : "access-tab"} onClick={() => { setFormMode("login"); setMessage(""); }}>Se connecter</button>
-          <button role="tab" aria-selected={formMode === "register"} className={formMode === "register" ? "access-tab selected" : "access-tab"} onClick={() => { setFormMode("register"); setMessage(""); }}>Créer un compte</button>
+        <div className="access-tabs" role="tablist" aria-label={t("Accès au compte")}>
+          <button role="tab" aria-selected={formMode === "login"} className={formMode === "login" ? "access-tab selected" : "access-tab"} onClick={() => { setFormMode("login"); setMessage(""); }}>{t("Se connecter")}</button>
+          <button role="tab" aria-selected={formMode === "register"} className={formMode === "register" ? "access-tab selected" : "access-tab"} onClick={() => { setFormMode("register"); setMessage(""); }}>{t("Créer un compte")}</button>
         </div>
         <form className="access-form" onSubmit={submitLogin}>
-          {formMode === "register" && <label className="access-field"><span>Votre nom</span><div><UserRound size={17} /><input type="text" name="name" autoComplete="name" placeholder="Nom et prénom" required /></div></label>}
-          <label className="access-field"><span>Adresse e-mail</span><div><Mail size={17} /><input type="email" name="email" autoComplete="email" placeholder="vous@exemple.tn" required /></div></label>
-          <label className="access-field"><span>Mot de passe</span><div><LockKeyhole size={17} /><input type={passwordVisible ? "text" : "password"} name="password" autoComplete={formMode === "login" ? "current-password" : "new-password"} placeholder="••••••••" minLength={8} required /><button className="password-visibility" type="button" aria-label={passwordVisible ? "Masquer le mot de passe" : "Afficher le mot de passe"} onClick={() => setPasswordVisible(!passwordVisible)}>{passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
-          {formMode === "login" && <button className="forgot-password" type="button" onClick={() => setMessage("La récupération de compte sera disponible avec l'authentification sécurisée.")}>Mot de passe oublié ?</button>}
-          <button className="button button-dark access-submit" type="submit">{formMode === "login" ? "Se connecter" : "Créer mon compte"} <ArrowRight size={16} /></button>
+          {formMode === "register" && <label className="access-field"><span>{t("Votre nom")}</span><div><UserRound size={17} /><input type="text" name="firstName" autoComplete="name" placeholder={t("Nom et prénom")} required /></div></label>}
+          {formMode === "register" && <label className="access-field"><span>{t("Téléphone tunisien (facultatif)")}</span><div><UserRound size={17} /><input type="tel" name="phone" autoComplete="tel" placeholder="+216 20 000 000" pattern="(?:\+216)?[24579][0-9]{7}" /></div></label>}
+          <label className="access-field"><span>{t("Adresse e-mail")}</span><div><Mail size={17} /><input type="email" name="email" autoComplete="email" placeholder={t("vous@exemple.tn")} required /></div></label>
+          <label className="access-field"><span>{t("Mot de passe")}</span><div><LockKeyhole size={17} /><input type={passwordVisible ? "text" : "password"} name="password" autoComplete={formMode === "login" ? "current-password" : "new-password"} placeholder="••••••••" minLength={formMode === "login" ? 1 : 12} required /><button className="password-visibility" type="button" aria-label={t(passwordVisible ? "Masquer le mot de passe" : "Afficher le mot de passe")} onClick={() => setPasswordVisible(!passwordVisible)}>{passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
+          {formMode === "login" && <button className="forgot-password" type="button" onClick={() => setMessage(t("La récupération de compte sera disponible avec l'authentification sécurisée."))}>{t("Mot de passe oublié ?")}</button>}
+          <button className="button button-dark access-submit" type="submit" disabled={busy}>{t(busy ? "Veuillez patienter…" : formMode === "login" ? "Se connecter" : "Créer mon compte")} <ArrowRight size={16} /></button>
           {message && <p className="access-message" role="status">{message}</p>}
         </form>
-        <p className="access-disclaimer"><BadgeCheck size={14} /> Formulaire de démonstration : aucune donnée de compte n'est conservée.</p>
+        <p className="access-disclaimer"><BadgeCheck size={14} /> {t(formMode === "register" ? "Mot de passe : 12 caractères minimum. Téléphone tunisien si renseigné." : "Connexion sécurisée par session HTTP-only.")}</p>
       </section>
     </section>
   );
 }
 
 function HomePage({
+  categories,
+  products,
+  loading,
   search,
   setSearch,
   showCatalog,
@@ -281,33 +659,38 @@ function HomePage({
   favoriteIds,
   toggleFavorite,
 }: {
+  categories: Category[];
+  products: Product[];
+  loading: boolean;
   search: string;
   setSearch: (value: string) => void;
-  showCatalog: (category?: Category) => void;
+  showCatalog: (category?: string) => void;
   openProduct: (product: Product) => void;
-  favoriteIds: number[];
-  toggleFavorite: (productId: number) => void;
+  favoriteIds: string[];
+  toggleFavorite: (productId: string) => void;
 }) {
+  const { language, t } = useLanguage();
+  const locale = language === "ar" ? "ar-TN" : "fr-TN";
   const suggestions = search.trim()
-    ? products.filter((product) => `${product.name} ${product.category}`.toLocaleLowerCase("fr").includes(search.trim().toLocaleLowerCase("fr"))).slice(0, 4)
+    ? products.filter((product) => `${product.name} ${product.category} ${t(product.name)} ${t(product.category)}`.toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale))).slice(0, 4)
     : [];
 
   return (
     <>
       <section className="hero" id="home">
         <div className="hero-content">
-          <div className="hero-kicker"><span className="kicker-line" /> LE MARCHÉ, À PORTÉE DE MAIN</div>
-          <h1>Le meilleur du marché,<br /><em>directement chez vous.</em></h1>
-          <p>Fruits, légumes, viandes, poissons et produits du quotidien : retrouvez l'idée d'un marché complet au même endroit.</p>
+          <div className="hero-kicker"><span className="kicker-line" /> {t("LE MARCHÉ, À PORTÉE DE MAIN")}</div>
+          <h1>{t("Le meilleur du marché,")}<br /><em>{t("directement chez vous.")}</em></h1>
+          <p>{t("Fruits, légumes, viandes, poissons et produits du quotidien : retrouvez l'idée d'un marché complet au même endroit.")}</p>
           <form className="market-search hero-search" onSubmit={(event) => { event.preventDefault(); showCatalog(); }}>
             <Search size={19} />
-            <label className="visually-hidden" htmlFor="market-search">Rechercher des produits</label>
-            <input id="market-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Que recherchez-vous aujourd'hui ?" />
-            <button type="submit" aria-label="Lancer la recherche"><ArrowRight size={17} /></button>
-            {suggestions.length > 0 && <div className="search-suggestions">{suggestions.map((product) => <button type="button" key={product.id} onClick={() => openProduct(product)}><img src={product.image} alt="" /><span>{product.name}<small>{product.category}</small></span><ArrowUpRight size={14} /></button>)}</div>}
+            <label className="visually-hidden" htmlFor="market-search">{t("Rechercher des produits")}</label>
+            <input id="market-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Que recherchez-vous aujourd'hui ?")} />
+            <button type="submit" aria-label={t("Lancer la recherche")}><ArrowRight size={17} /></button>
+            {suggestions.length > 0 && <div className="search-suggestions">{suggestions.map((product) => <button type="button" key={product.id} onClick={() => openProduct(product)}>{product.image && <img src={product.image} alt="" />}<span>{t(product.name)}<small>{t(product.category)}</small></span><ArrowUpRight size={14} /></button>)}</div>}
           </form>
-          <div className="hero-actions"><button className="button button-dark" onClick={() => showCatalog()}>Découvrir les produits <ArrowRight size={16} /></button><a href="#categories" className="hero-secondary">Explorer les catégories <ChevronDown size={14} /></a></div>
-          <div className="hero-note"><MapPin size={14} /> Zone de lancement envisagée : Grand Tunis</div>
+          <div className="hero-actions"><button className="button button-dark" onClick={() => showCatalog()}>{t("Découvrir les produits")} <ArrowRight size={16} /></button><a href="#categories" className="hero-secondary">{t("Explorer les catégories")} <ChevronDown size={14} /></a></div>
+          <div className="hero-note"><MapPin size={14} /> {t("Zone de lancement envisagée : Grand Tunis")}</div>
         </div>
         <div className="hero-art">
           <div className="hero-image" />
@@ -318,54 +701,60 @@ function HomePage({
 
       <section className="categories-section section-pad" id="categories">
         <div className="section-heading">
-          <div><span className="eyebrow">La diversité du marché, au même endroit</span><h2>Faites votre <em>marché.</em></h2></div>
-          <button className="text-link" onClick={() => showCatalog()}>Toutes les catégories <ArrowRight size={16} /></button>
+          <div><span className="eyebrow">{t("La diversité du marché, au même endroit")}</span><h2>{t("Faites votre")} <em>{t("marché.")}</em></h2></div>
+          <button className="text-link" onClick={() => showCatalog()}>{t("Toutes les catégories")} <ArrowRight size={16} /></button>
         </div>
         <div className="category-grid">
           {categories.map((category, index) => (
-            <button className={`category-card category-card-${index + 1}`} key={category.name} onClick={() => showCatalog(category.name)}>
-              <img src={category.image} alt="" loading="lazy" />
+            <button className={`category-card category-card-${index + 1}`} key={category.id} onClick={() => showCatalog(category.name)}>
+              {category.image && <img src={category.image} alt="" loading="lazy" />}
               <span className="category-shade" />
-              <span className="category-copy"><strong>{category.name}</strong><small>{category.count}</small></span>
+              <span className="category-copy"><strong>{t(category.name)}</strong><small>{category.productCount} {t("produits publiés")}</small></span>
               <span className="category-arrow"><ArrowUpRight size={17} /></span>
             </button>
           ))}
         </div>
-        <p className="catalog-disclaimer"><span /> Catégories et visuels de démonstration. La disponibilité sera affichée après connexion au catalogue réel.</p>
+        <p className="catalog-disclaimer"><span /> {t("Les catégories et leur nombre de produits proviennent du catalogue publié.")}</p>
       </section>
 
       <section className="featured-section section-pad" id="catalogue">
         <div className="section-heading featured-heading">
-          <div><span className="eyebrow">Une sélection multi-catégories</span><h2>À découvrir au <em>marché.</em></h2></div>
-          <button className="text-link" onClick={() => showCatalog()}>Tout le catalogue <ArrowRight size={16} /></button>
+          <div><span className="eyebrow">{t("Une sélection multi-catégories")}</span><h2>{t("À découvrir au")} <em>{t("marché.")}</em></h2></div>
+          <button className="text-link" onClick={() => showCatalog()}>{t("Tout le catalogue")} <ArrowRight size={16} /></button>
         </div>
         <div className="product-grid">
           {products.slice(0, 8).map((product) => (
             <ProductCard key={product.id} product={product} onClick={() => openProduct(product)} isFavorite={favoriteIds.includes(product.id)} onFavorite={() => toggleFavorite(product.id)} />
           ))}
+          {!loading && products.length === 0 && <p className="catalog-empty-note">{t("Aucun produit publié pour le moment.")}</p>}
+          {loading && products.length === 0 && <p className="catalog-empty-note">{t("Chargement des produits…")}</p>}
         </div>
-        <p className="catalog-disclaimer"><span /> Fiches visuelles de démonstration. Prix, origine, stock et achat ne sont pas encore disponibles.</p>
+        <p className="catalog-disclaimer"><span /> {t("Les prix, origines et disponibilités affichés proviennent des fiches publiées.")}</p>
       </section>
 
       <section className="how-section section-pad" id="engagements">
-        <div className="section-heading"><div><span className="eyebrow">Simple et pratique</span><h2>Votre marché en <em>4 étapes.</em></h2></div></div>
+        <div className="section-heading"><div><span className="eyebrow">{t("Simple et pratique")}</span><h2>{t("Votre marché en")} <em>{t("4 étapes.")}</em></h2></div></div>
         <div className="how-steps">
-          <div className="how-step"><span className="step-number">01</span><div className="step-icon"><Search size={18} /></div><h3>Explorez</h3><p>Parcourez les catégories et trouvez vos produits.</p></div>
-          <div className="how-step"><span className="step-number">02</span><div className="step-icon"><ShoppingBasket size={18} /></div><h3>Composez</h3><p>Ajoutez vos choix à votre panier, dès l'ouverture des ventes.</p></div>
-          <div className="how-step"><span className="step-number">03</span><div className="step-icon"><Truck size={18} /></div><h3>Choisissez</h3><p>Livraison ou retrait selon les services disponibles dans votre zone.</p></div>
-          <div className="how-step"><span className="step-number">04</span><div className="step-icon"><PackageCheck size={18} /></div><h3>Recevez</h3><p>Suivez votre commande lorsque le service sera opérationnel.</p></div>
+          <div className="how-step"><span className="step-number">01</span><div className="step-icon"><Search size={18} /></div><h3>{t("Explorez")}</h3><p>{t("Parcourez les catégories et trouvez vos produits.")}</p></div>
+          <div className="how-step"><span className="step-number">02</span><div className="step-icon"><ShoppingBasket size={18} /></div><h3>{t("Composez")}</h3><p>{t("Ajoutez vos choix à votre panier, dès l'ouverture des ventes.")}</p></div>
+          <div className="how-step"><span className="step-number">03</span><div className="step-icon"><Truck size={18} /></div><h3>{t("Choisissez")}</h3><p>{t("Livraison ou retrait selon les services disponibles dans votre zone.")}</p></div>
+          <div className="how-step"><span className="step-number">04</span><div className="step-icon"><PackageCheck size={18} /></div><h3>{t("Recevez")}</h3><p>{t("Suivez votre commande lorsque le service sera opérationnel.")}</p></div>
         </div>
       </section>
 
       <section className="marketplace-panels section-pad" id="producteurs">
-        <article className="marketplace-panel producer-panel"><span className="eyebrow">Producteurs & fournisseurs</span><h2>Les savoir-faire d'ici,<br /><em>au cœur du marché.</em></h2><p>MARCHÉO prévoit de réunir producteurs, artisans et fournisseurs sur une même plateforme. Les partenaires seront présentés après validation.</p><a href="#newsletter" className="button button-light">Devenir partenaire <ArrowRight size={16} /></a></article>
-        <article className="marketplace-panel pro-panel" id="professionnels"><span className="eyebrow eyebrow-light">Restaurants · Hôtels · Cafés</span><h2>Votre marché,<br /><em>aussi pour les pros.</em></h2><p>Simplifiez vos approvisionnements avec une offre multi-fournisseurs pensée pour les professionnels.</p><a href="#newsletter" className="button button-light">Découvrir l'offre professionnelle <ArrowRight size={16} /></a></article>
+        <article className="marketplace-panel producer-panel"><span className="eyebrow">{t("Producteurs & fournisseurs")}</span><h2>{t("Les savoir-faire d'ici,")}<br /><em>{t("au cœur du marché.")}</em></h2><p>{t("MARCHÉO prévoit de réunir producteurs, artisans et fournisseurs sur une même plateforme. Les partenaires seront présentés après validation.")}</p><a href="#newsletter" className="button button-light">{t("Devenir partenaire")} <ArrowRight size={16} /></a></article>
+        <article className="marketplace-panel pro-panel" id="professionnels"><span className="eyebrow eyebrow-light">{t("Restaurants · Hôtels · Cafés")}</span><h2>{t("Votre marché,")}<br /><em>{t("aussi pour les pros.")}</em></h2><p>{t("Simplifiez vos approvisionnements avec une offre multi-fournisseurs pensée pour les professionnels.")}</p><a href="#newsletter" className="button button-light">{t("Découvrir l'offre professionnelle")} <ArrowRight size={16} /></a></article>
       </section>
     </>
   );
 }
 
 function CatalogPage({
+  categories,
+  loading,
+  hasMore,
+  onLoadMore,
   activeCategory,
   setActiveCategory,
   search,
@@ -378,8 +767,12 @@ function CatalogPage({
   favoriteIds,
   toggleFavorite,
 }: {
-  activeCategory: Category;
-  setActiveCategory: (category: Category) => void;
+  categories: Category[];
+  loading: boolean;
+  hasMore: boolean;
+  onLoadMore: () => void;
+  activeCategory: string;
+  setActiveCategory: (category: string) => void;
   search: string;
   setSearch: (value: string) => void;
   filteredProducts: Product[];
@@ -387,35 +780,37 @@ function CatalogPage({
   goHome: () => void;
   sortOrder: "relevance" | "name" | "price";
   setSortOrder: (sort: "relevance" | "name" | "price") => void;
-  favoriteIds: number[];
-  toggleFavorite: (productId: number) => void;
+  favoriteIds: string[];
+  toggleFavorite: (productId: string) => void;
 }) {
-  const hasConfirmedPrices = products.some((product) => product.price !== null);
+  const { t } = useLanguage();
+  const hasConfirmedPrices = filteredProducts.some((product) => product.price !== null);
 
   return (
     <section className="catalog-page">
-      <div className="catalog-topline"><button className="back-link" onClick={goHome}><ArrowLeft size={15} /> Accueil</button><span>LE MARCHÉ MARCHÉO <i /> GRAND TUNIS</span></div>
-      <div className="catalog-title"><div><span className="eyebrow">Catalogue multi-catégories</span><h1>Tous les <em>produits.</em></h1></div><p>Parcourez les catégories et les fiches de démonstration. Les prix et stocks réels ne sont pas encore connectés.</p></div>
+      <div className="catalog-topline"><button className="back-link" onClick={goHome}><ArrowLeft size={15} /> {t("Accueil")}</button><span>{t("LE MARCHÉ MARCHÉO")} <i /> {t("GRAND TUNIS")}</span></div>
+      <div className="catalog-title"><div><span className="eyebrow">{t("Catalogue multi-catégories")}</span><h1>{t("Tous les")} <em>{t("produits.")}</em></h1></div><p>{t("Parcourez les produits publiés, leurs prix, leurs unités et leurs informations de provenance.")}</p></div>
       <div className="catalog-toolbar">
-        <div className="catalog-search"><Search size={17} /><label className="visually-hidden" htmlFor="catalog-search">Rechercher dans les produits</label><input id="catalog-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Rechercher un produit..." /><button onClick={() => setSearch("")} aria-label="Effacer la recherche">{search && <X size={16} />}</button></div>
-        <label className="sort-control"><SlidersHorizontal size={15} /><span className="visually-hidden">Trier les produits</span><select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as "relevance" | "name" | "price")}><option value="relevance">Pertinence</option><option value="name">Nom</option><option value="price" disabled={!hasConfirmedPrices}>Prix — à venir</option></select></label>
+        <div className="catalog-search"><Search size={17} /><label className="visually-hidden" htmlFor="catalog-search">{t("Rechercher dans les produits")}</label><input id="catalog-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Rechercher un produit...")} /><button onClick={() => setSearch("")} aria-label={t("Effacer la recherche")}>{search && <X size={16} />}</button></div>
+        <label className="sort-control"><SlidersHorizontal size={15} /><span className="visually-hidden">{t("Trier les produits")}</span><select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as "relevance" | "name" | "price")}><option value="relevance">{t("Pertinence")}</option><option value="name">{t("Nom")}</option><option value="price" disabled={!hasConfirmedPrices}>{t("Prix — à venir")}</option></select></label>
       </div>
       <div className="catalog-body">
-        <aside className="category-sidebar" aria-label="Filtrer par catégorie">
-          <button className={activeCategory === "Tout" ? "sidebar-category selected" : "sidebar-category"} onClick={() => setActiveCategory("Tout")}>Tout le marché <span>{products.length}</span></button>
-          {categories.map((category) => <button key={category.name} className={activeCategory === category.name ? "sidebar-category selected" : "sidebar-category"} onClick={() => setActiveCategory(category.name)}>{category.name}<ChevronDown size={13} /></button>)}
-          <div className="sidebar-note"><ShieldCheck size={16} /><span>Le filtre de disponibilité sera proposé quand les stocks réels seront connectés.</span></div>
+        <aside className="category-sidebar" aria-label={t("Filtrer par catégorie")}>
+          <button className={activeCategory === "Tout" ? "sidebar-category selected" : "sidebar-category"} onClick={() => setActiveCategory("Tout")}>{t("Tout le marché")}</button>
+          {categories.map((category) => <button key={category.id} className={activeCategory === category.name ? "sidebar-category selected" : "sidebar-category"} onClick={() => setActiveCategory(category.name)}>{t(category.name)}<span>{category.productCount}</span></button>)}
+          <div className="sidebar-note"><ShieldCheck size={16} /><span>{t("La disponibilité reflète les quantités publiées en stock.")}</span></div>
         </aside>
         <div className="catalog-results">
-          <div className="results-topline"><span>{filteredProducts.length} {filteredProducts.length === 1 ? "fiche" : "fiches"} <i /> {activeCategory}</span><button className="sort-button" onClick={() => { setActiveCategory("Tout"); setSearch(""); setSortOrder("relevance"); }}>Effacer les filtres <X size={13} /></button></div>
+          <div className="results-topline"><span>{filteredProducts.length} {t(filteredProducts.length === 1 ? "fiche" : "fiches")} <i /> {t(activeCategory)}</span><button className="sort-button" onClick={() => { setActiveCategory("Tout"); setSearch(""); setSortOrder("relevance"); }}>{t("Effacer les filtres")} <X size={13} /></button></div>
           {filteredProducts.length > 0 ? (
             <div className="product-grid catalog-product-grid">
               {filteredProducts.map((product) => <ProductCard key={product.id} product={product} onClick={() => openProduct(product)} isFavorite={favoriteIds.includes(product.id)} onFavorite={() => toggleFavorite(product.id)} />)}
             </div>
           ) : (
-            <div className="empty-results"><Search size={24} /><h2>Aucun produit trouvé.</h2><p>Essayez un autre mot-clé ou explorez l'ensemble du marché.</p><button className="button button-dark" onClick={() => { setSearch(""); setActiveCategory("Tout"); }}>Voir tout le marché <ArrowRight size={16} /></button></div>
+            <div className="empty-results"><Search size={24} /><h2>{t(loading ? "Chargement des produits…" : "Aucun produit trouvé.")}</h2><p>{t(loading ? "Les produits publiés apparaîtront ici." : "Essayez un autre mot-clé ou explorez l'ensemble du marché.")}</p>{!loading && <button className="button button-dark" onClick={() => { setSearch(""); setActiveCategory("Tout"); }}>{t("Voir tout le marché")} <ArrowRight size={16} /></button>}</div>
           )}
-          <p className="catalog-disclaimer"><span /> Fiches visuelles de démonstration uniquement : aucun stock, prix, origine ou fournisseur confirmé.</p>
+          {hasMore && <button className="button button-dark catalog-load-more" onClick={onLoadMore} disabled={loading}>{t(loading ? "Chargement…" : "Afficher plus de produits")}</button>}
+          <p className="catalog-disclaimer"><span /> {t("Seuls les produits publiés et les fournisseurs approuvés sont affichés.")}</p>
         </div>
       </div>
     </section>
@@ -433,18 +828,29 @@ function ProductCard({
   isFavorite?: boolean;
   onFavorite?: () => void;
 }) {
+  const { t } = useLanguage();
+  const { addToCart, quantities } = useCart();
+  const canOrder = product.availability === "in_stock" && product.availableQuantity >= product.minOrderQty;
   return (
     <article className="product-card">
-      <button className="product-image-button" onClick={onClick} aria-label={`Voir ${product.name}`}>
-        <img src={product.image} alt={product.name} loading="lazy" />
-        <span className="product-badge">{product.category}</span>
-        <span className="product-quick-view">Voir le produit <ArrowUpRight size={14} /></span>
+      <button className="product-image-button" onClick={onClick} aria-label={`${t("Voir le produit")} ${t(product.name)}`}>
+        {product.image ? <img src={product.image} alt={t(product.name)} loading="lazy" /> : <span className="product-image-placeholder">{t("Image non disponible")}</span>}
+        <span className="product-badge">{t(product.category)}</span>
+        <span className="product-quick-view">{t("Voir le produit")} <ArrowUpRight size={14} /></span>
       </button>
-      <div className="product-card-meta"><span>Fiche de démonstration</span>{onFavorite && <button className={isFavorite ? "favorite-button is-favorite" : "favorite-button"} aria-label={isFavorite ? `Retirer ${product.name} des favoris` : `Ajouter ${product.name} aux favoris`} aria-pressed={isFavorite} onClick={onFavorite}><Heart size={17} fill={isFavorite ? "currentColor" : "none"} /></button>}</div>
-      <button className="product-name" onClick={onClick}>{product.name}</button>
-      <div className="product-card-bottom"><span className="product-price">{formatPrice(product.price)} {product.price !== null && <small>DT</small>}</span><span className="product-unit">{product.unit ?? "Format à confirmer"}</span></div>
-      <p className="product-availability"><span /> Stock non connecté</p>
-      <button className="product-add-button" disabled title="La vente sera activée avec les prix et les stocks vérifiés.">Vente non disponible</button>
+      <div className="product-card-meta"><span>{t(product.source === "marcha_direct" ? "MARCHÉO DIRECT" : "PARTENAIRE")}</span>{onFavorite && <button className={isFavorite ? "favorite-button is-favorite" : "favorite-button"} aria-label={`${t(isFavorite ? "Retirer" : "Ajouter")} ${t(product.name)} ${t(isFavorite ? "des favoris" : "aux favoris")}`} aria-pressed={isFavorite} onClick={onFavorite}><Heart size={17} fill={isFavorite ? "currentColor" : "none"} /></button>}</div>
+      <button className="product-name" onClick={onClick}>{t(product.name)}</button>
+      <div className="product-card-bottom"><span className="product-price">{formatPrice(product.price)}</span><span className="product-unit">{t(product.unit)}</span></div>
+      <p className={`product-availability ${product.availability === "out_of_stock" ? "out-of-stock" : ""}`}><span /> {t(product.availability === "in_stock" ? "Disponible" : "Épuisé")}</p>
+      <button
+        className="product-add-button"
+        disabled={!canOrder}
+        title={t(canOrder ? "Ajouter au panier" : "Produit indisponible")}
+        onClick={() => addToCart(product)}
+      >
+        <ShoppingBasket size={14} />
+        {t(canOrder ? quantities[product.id] ? "Ajouter encore" : "Ajouter au panier" : "Indisponible")}
+      </button>
     </article>
   );
 }
@@ -460,47 +866,49 @@ function ProductPage({
   product: Product;
   relatedProducts: Product[];
   openProduct: (product: Product) => void;
-  showCatalog: (category?: Category) => void;
-  favoriteIds: number[];
-  toggleFavorite: (productId: number) => void;
+  showCatalog: (category?: string) => void;
+  favoriteIds: string[];
+  toggleFavorite: (productId: string) => void;
 }) {
+  const { t } = useLanguage();
+  const { addToCart, quantities } = useCart();
+  const canOrder = product.availability === "in_stock" && product.availableQuantity >= product.minOrderQty;
   return (
     <section className="product-page">
       <div className="product-page-topline">
-        <button className="back-link" onClick={() => showCatalog(product.category)}><ArrowLeft size={15} /> Retour aux produits</button>
-        <span>MARCHÉO <i /> FICHE PRODUIT</span>
+        <button className="back-link" onClick={() => showCatalog(product.category)}><ArrowLeft size={15} /> {t("Retour aux produits")}</button>
+        <span>MARCHÉO <i /> {t("FICHE PRODUIT")}</span>
       </div>
       <div className="product-detail-layout">
         <div className="product-detail-image">
-          <img src={product.image} alt={product.name} />
-          <span className="detail-image-label">SÉLECTION MARCHÉO · VISUEL ILLUSTRATIF</span>
-          <span className="detail-image-index">0{product.id}</span>
+          {product.image ? <img src={product.image} alt={product.name} /> : <span className="product-image-placeholder">{t("Image non disponible")}</span>}
+          <span className="detail-image-label">{t(product.source === "marcha_direct" ? "MARCHÉO DIRECT" : "PARTENAIRE")}</span>
         </div>
         <div className="product-detail-copy">
-          <span className="eyebrow">{product.category}</span>
-          <h1>{product.name}</h1>
-          <div className="detail-price">{formatPrice(product.price)} {product.price !== null && <small>DT</small>}<span>{product.unit ?? "Format à confirmer"}</span></div>
-          <p className="detail-description">{product.note}</p>
-          <div className="detail-origin-box"><MapPin size={17} /><div><span>ORIGINE</span><strong>{product.origin ?? "À confirmer par le fournisseur"}</strong></div></div>
-          <div className="detail-status-box"><Clock3 size={17} /><div><strong>Stock non connecté</strong><span>La disponibilité réelle ne peut pas encore être vérifiée.</span></div></div>
-          <div className="product-detail-actions"><button className="button button-dark product-unavailable" disabled><ShoppingBasket size={16} /> Vente non disponible</button><button className={favoriteIds.includes(product.id) ? "detail-favorite is-favorite" : "detail-favorite"} aria-label={favoriteIds.includes(product.id) ? "Retirer des favoris" : "Ajouter aux favoris"} aria-pressed={favoriteIds.includes(product.id)} onClick={() => toggleFavorite(product.id)}><Heart size={18} fill={favoriteIds.includes(product.id) ? "currentColor" : "none"} /></button></div>
-          <span className="product-page-note"><ShieldCheck size={14} /> Fiche de démonstration — aucun fournisseur ni stock n'est associé.</span>
+          <span className="eyebrow">{t(product.category)}</span>
+          <h1>{t(product.name)}</h1>
+          <div className="detail-price">{formatPrice(product.price)} <span>{t(product.unit)}</span></div>
+          <p className="detail-description">{t(product.description)}</p>
+          <div className="detail-origin-box"><MapPin size={17} /><div><span>{t("ORIGINE")}</span><strong>{t(product.origin)}</strong></div></div>
+          <div className="detail-status-box"><Clock3 size={17} /><div><strong>{t(product.availability === "in_stock" ? "Disponible" : "Épuisé")}</strong><span>{t("Disponibilité indiquée à partir du stock enregistré.")}</span></div></div>
+          <div className="product-detail-actions"><button className="button button-dark product-unavailable" disabled={!canOrder} onClick={() => addToCart(product)}><ShoppingBasket size={16} /> {t(canOrder ? quantities[product.id] ? "Ajouter encore au panier" : "Ajouter au panier" : "Indisponible")}</button><button className={favoriteIds.includes(product.id) ? "detail-favorite is-favorite" : "detail-favorite"} aria-label={t(favoriteIds.includes(product.id) ? "Retirer des favoris" : "Ajouter aux favoris")} aria-pressed={favoriteIds.includes(product.id)} onClick={() => toggleFavorite(product.id)}><Heart size={18} fill={favoriteIds.includes(product.id) ? "currentColor" : "none"} /></button></div>
+          <span className="product-page-note"><ShieldCheck size={14} /> {t("Produit publié dans le catalogue MARCHÉO.")}</span>
         </div>
       </div>
       <div className="product-information">
-        <article><span>01 / PROVENANCE</span><h2>Origine vérifiée</h2><p>L'origine sera affichée lorsqu'elle sera fournie et validée.</p></article>
-        <article><span>02 / QUALITÉ</span><h2>Informations confirmées</h2><p>Les informations de conservation et de fraîcheur ne sont pas encore disponibles.</p></article>
-        <article><span>03 / FORMAT</span><h2>Prix et unité</h2><p>Ils apparaîtront lorsque l'offre commerciale sera connectée.</p></article>
+        <article><span>{t("01 / PROVENANCE")}</span><h2>{t("Origine du produit")}</h2><p>{t(product.origin)}</p></article>
+        <article><span>{t("02 / QUALITÉ")}</span><h2>{t("Informations confirmées")}</h2><p>{t("Les informations de conservation et de fraîcheur ne sont pas encore disponibles.")}</p></article>
+        <article><span>{t("03 / FORMAT")}</span><h2>{t("Prix et unité")}</h2><p>{formatPrice(product.price)} / {t(product.unit)}</p></article>
       </div>
       {relatedProducts.length > 0 && (
         <section className="related-products">
-          <div className="section-heading featured-heading"><div><span className="eyebrow">Dans la même famille</span><h2>À découvrir <em>aussi.</em></h2></div></div>
+          <div className="section-heading featured-heading"><div><span className="eyebrow">{t("Dans la même famille")}</span><h2>{t("À découvrir")} <em>{t("aussi.")}</em></h2></div></div>
           <div className="product-grid">
             {relatedProducts.map((relatedProduct) => <ProductCard key={relatedProduct.id} product={relatedProduct} onClick={() => openProduct(relatedProduct)} isFavorite={favoriteIds.includes(relatedProduct.id)} onFavorite={() => toggleFavorite(relatedProduct.id)} />)}
           </div>
         </section>
       )}
-      <p className="catalog-disclaimer"><span /> Fiche de démonstration : aucune offre de vente n'est active.</p>
+      <p className="catalog-disclaimer"><span /> {t("Cette fiche reflète les dernières informations publiées par MARCHÉO.")}</p>
     </section>
   );
 }
@@ -513,35 +921,315 @@ function FavoritesPage({
 }: {
   favorites: Product[];
   openProduct: (product: Product) => void;
-  toggleFavorite: (productId: number) => void;
-  showCatalog: (category?: Category) => void;
+  toggleFavorite: (productId: string) => void;
+  showCatalog: (category?: string) => void;
 }) {
+  const { t } = useLanguage();
   return (
     <section className="utility-page">
-      <div className="catalog-topline"><span>VOTRE SÉLECTION</span><span>MARCHÉO <i /> FAVORIS</span></div>
-      <div className="catalog-title"><div><span className="eyebrow">À retrouver facilement</span><h1>Mes <em>favoris.</em></h1></div><p>Vos favoris sont conservés dans cette session. Aucun compte n'est requis.</p></div>
+      <div className="catalog-topline"><span>{t("VOTRE SÉLECTION")}</span><span>MARCHÉO <i /> {t("FAVORIS")}</span></div>
+      <div className="catalog-title"><div><span className="eyebrow">{t("À retrouver facilement")}</span><h1>{t("Mes")} <em>{t("favoris.")}</em></h1></div><p>{t("Vos favoris sont conservés dans cette session. Aucun compte n'est requis.")}</p></div>
       {favorites.length ? (
         <div className="product-grid utility-product-grid">
           {favorites.map((product) => <ProductCard key={product.id} product={product} onClick={() => openProduct(product)} isFavorite onFavorite={() => toggleFavorite(product.id)} />)}
         </div>
       ) : (
-        <div className="empty-results"><Heart size={25} /><h2>Votre sélection est vide.</h2><p>Ajoutez des produits aux favoris pour les retrouver ici.</p><button className="button button-dark" onClick={() => showCatalog()}>Parcourir les produits <ArrowRight size={16} /></button></div>
+        <div className="empty-results"><Heart size={25} /><h2>{t("Votre sélection est vide.")}</h2><p>{t("Ajoutez des produits aux favoris pour les retrouver ici.")}</p><button className="button button-dark" onClick={() => showCatalog()}>{t("Parcourir les produits")} <ArrowRight size={16} /></button></div>
       )}
     </section>
   );
 }
 
-function CartPage({ showCatalog }: { showCatalog: (category?: Category) => void }) {
+function CartPage({
+  lines,
+  products,
+  productErrors,
+  onRetryProduct,
+  onQuantityChange,
+  onRemove,
+  onOrderPlaced,
+  showCatalog,
+  goToAccount,
+}: {
+  lines: CartLine[];
+  products: Record<string, Product>;
+  productErrors: Record<string, string>;
+  onRetryProduct: (productId: string) => void;
+  onQuantityChange: (productId: string, quantity: number) => void;
+  onRemove: (productId: string) => void;
+  onOrderPlaced: () => void;
+  showCatalog: (category?: string) => void;
+  goToAccount: () => void;
+}) {
+  const { t } = useLanguage();
+  const [authStatus, setAuthStatus] = useState<"checking" | "signed-in" | "signed-out" | "error">("checking");
+  const [authError, setAuthError] = useState("");
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [zones, setZones] = useState<DeliveryZone[]>([]);
+  const [selectedAddressId, setSelectedAddressId] = useState("");
+  const [selectedZoneId, setSelectedZoneId] = useState("");
+  const [addressesLoading, setAddressesLoading] = useState(true);
+  const [zonesLoading, setZonesLoading] = useState(true);
+  const [addressError, setAddressError] = useState("");
+  const [zoneError, setZoneError] = useState("");
+  const [showAddressForm, setShowAddressForm] = useState(false);
+  const [addressSaving, setAddressSaving] = useState(false);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [order, setOrder] = useState<CustomerOrder | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<{ user: { firstName: string; lastName: string; email: string } }>("/api/auth/me", { signal: controller.signal })
+      .then(() => {
+        if (controller.signal.aborted) return;
+        setAuthStatus("signed-in");
+        apiRequest<{ addresses: Address[] }>("/api/customer/addresses", { signal: controller.signal })
+          .then(({ addresses: loadedAddresses }) => {
+            setAddresses(loadedAddresses);
+            setSelectedAddressId((current) => current || loadedAddresses[0]?.id || "");
+          })
+          .catch((error: unknown) => {
+            if (!controller.signal.aborted) setAddressError(error instanceof Error ? error.message : t("Les adresses n'ont pas pu être chargées."));
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setAddressesLoading(false);
+          });
+        apiRequest<{ zones: DeliveryZone[] }>("/api/delivery-zones", { signal: controller.signal })
+          .then(({ zones: availableZones }) => {
+            const activeZones = availableZones.filter((zone) => zone.isActive !== false);
+            setZones(activeZones);
+            setSelectedZoneId((current) => current || activeZones[0]?.id || "");
+          })
+          .catch((error: unknown) => {
+            if (!controller.signal.aborted) setZoneError(error instanceof Error ? error.message : t("Les zones de livraison n'ont pas pu être chargées."));
+          })
+          .finally(() => {
+            if (!controller.signal.aborted) setZonesLoading(false);
+          });
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) {
+          setAuthStatus("signed-out");
+        } else {
+          setAuthStatus("error");
+          setAuthError(error instanceof Error ? error.message : t("Le compte n'a pas pu être vérifié."));
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  const saveAddress = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    setAddressSaving(true);
+    setAddressError("");
+    const values = new FormData(form);
+    const input = {
+      label: String(values.get("label") ?? "").trim(),
+      recipient: String(values.get("recipient") ?? "").trim(),
+      phone: String(values.get("phone") ?? "").trim(),
+      street: String(values.get("street") ?? "").trim(),
+      city: String(values.get("city") ?? "").trim(),
+      postalCode: String(values.get("postalCode") ?? "").trim(),
+      region: String(values.get("region") ?? "").trim(),
+    };
+    try {
+      const { address } = await apiRequest<{ address: Address }>("/api/customer/addresses", {
+        method: "POST",
+        body: JSON.stringify(input),
+      });
+      setAddresses((current) => [address, ...current]);
+      setSelectedAddressId(address.id);
+      setShowAddressForm(false);
+    } catch (error) {
+      setAddressError(error instanceof Error ? error.message : t("L'adresse n'a pas pu être enregistrée."));
+    } finally {
+      setAddressSaving(false);
+    }
+  };
+
+  const submitOrder = async () => {
+    setCheckoutError("");
+    if (!selectedAddressId || !addresses.some((address) => address.id === selectedAddressId)) {
+      setCheckoutError(t("Choisissez une adresse de livraison enregistrée."));
+      return;
+    }
+    if (!selectedZoneId || !zones.some((zone) => zone.id === selectedZoneId)) {
+      setCheckoutError(t("Choisissez une zone de livraison disponible."));
+      return;
+    }
+    const invalidLine = lines.find((line) => {
+      const product = products[line.productId];
+      return !product ||
+        product.availability !== "in_stock" ||
+        line.quantity < product.minOrderQty ||
+        line.quantity > product.availableQuantity;
+    });
+    if (invalidLine) {
+      setCheckoutError(t("Vérifiez les produits et les quantités disponibles avant de commander."));
+      return;
+    }
+    setPlacingOrder(true);
+    try {
+      const result = await apiRequest<{ order: CustomerOrder }>("/api/customer/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          addressId: selectedAddressId,
+          deliveryZoneId: selectedZoneId,
+          items: lines.map(({ productId, quantity }) => ({ productId, quantity })),
+        }),
+      });
+      setOrder(result.order);
+      onOrderPlaced();
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : t("La commande n'a pas pu être créée."));
+    } finally {
+      setPlacingOrder(false);
+    }
+  };
+
+  const orderProductIds = lines.filter((line) => products[line.productId]).length;
+  const selectedZone = zones.find((zone) => zone.id === selectedZoneId);
   return (
     <section className="utility-page">
-      <div className="catalog-topline"><span>VOTRE COMMANDE</span><span>MARCHÉO <i /> PANIER</span></div>
-      <div className="catalog-title"><div><span className="eyebrow">Votre sélection</span><h1>Mon <em>panier.</em></h1></div><p>Les ventes en ligne ne sont pas encore ouvertes. Aucun article ne peut être commandé pour le moment.</p></div>
-      <div className="empty-results cart-empty"><ShoppingCart size={26} /><h2>Votre panier est vide.</h2><p>Les produits de cette maquette ne sont pas disponibles à l'achat : prix et stocks réels ne sont pas connectés.</p><button className="button button-dark" onClick={() => showCatalog()}>Continuer à explorer <ArrowRight size={16} /></button></div>
+      <div className="catalog-topline"><span>{t("VOTRE COMMANDE")}</span><span>MARCHÉO <i /> {t("PANIER")}</span></div>
+      <div className="catalog-title"><div><span className="eyebrow">{t("Votre sélection")}</span><h1>{t("Mon")} <em>{t("panier.")}</em></h1></div><p>{t("Vérifiez votre commande et confirmez-la avec paiement à la livraison.")}</p></div>
+      {order ? (
+        <section className="checkout-success" role="status">
+          <BadgeCheck size={30} />
+          <span className="eyebrow">{t("Commande confirmée")}</span>
+          <h2>{t("Merci pour votre commande.")}</h2>
+          <p>{t("Votre numéro de commande est")} <strong>{order.orderNumber}</strong>.</p>
+          <p>{t("Total confirmé par le serveur")}: <strong>{formatPrice(Number(order.totalTnd))}</strong></p>
+          <p>{t("Paiement à la livraison — aucun paiement en ligne n'a été effectué.")}</p>
+          <button className="button button-dark" onClick={() => showCatalog()}>{t("Continuer à explorer")} <ArrowRight size={16} /></button>
+        </section>
+      ) : lines.length === 0 ? (
+        <div className="empty-results cart-empty"><ShoppingCart size={26} /><h2>{t("Votre panier est vide.")}</h2><p>{t("Ajoutez des produits disponibles au panier pour préparer une commande.")}</p><button className="button button-dark" onClick={() => showCatalog()}>{t("Continuer à explorer")} <ArrowRight size={16} /></button></div>
+      ) : (
+        <>
+          <div className="cart-layout">
+            <section className="cart-items-panel" aria-label={t("Articles du panier")}>
+              <div className="checkout-section-heading"><h2>{t("Votre sélection")}</h2><span>{lines.length} {t(lines.length === 1 ? "produit" : "produits")}</span></div>
+              {lines.map((line) => {
+                const product = products[line.productId];
+                return (
+                  <article className="cart-line" key={line.productId}>
+                    {product?.image
+                      ? <img src={product.image} alt="" />
+                      : <div className="cart-line-image"><ShoppingBasket size={20} /></div>}
+                    <div className="cart-line-copy">
+                      {product ? (
+                        <>
+                          <span className="eyebrow">{t(product.category)}</span>
+                          <h3>{t(product.name)}</h3>
+                          <span className="cart-unit-price">{formatPrice(product.price)} / {t(product.unit)}</span>
+                          <small>{t(product.availability === "in_stock" ? "Disponibilité à confirmer lors de la commande." : "Ce produit est actuellement épuisé.")}</small>
+                        </>
+                      ) : productErrors[line.productId] ? (
+                        <><h3>{t("Produit impossible à charger")}</h3><button className="cart-retry" type="button" onClick={() => onRetryProduct(line.productId)}>{t("Réessayer")}</button><small>{productErrors[line.productId]}</small></>
+                      ) : <><h3>{t("Chargement du produit…")}</h3><small>{t("Les informations actuelles seront vérifiées avant la commande.")}</small></>}
+                    </div>
+                    <div className="cart-line-controls">
+                      {product && <label className="visually-hidden" htmlFor={`quantity-${line.productId}`}>{t("Quantité")} — {t(product.name)}</label>}
+                      <div className="quantity-control">
+                        <button type="button" aria-label={t("Diminuer la quantité")} onClick={() => {
+                          const nextQuantity = line.quantity - (product?.minOrderQty ?? 1);
+                          if (product && nextQuantity < product.minOrderQty) onRemove(line.productId);
+                          else onQuantityChange(line.productId, nextQuantity);
+                        }}><Minus size={14} /></button>
+                        <input
+                          id={`quantity-${line.productId}`}
+                          type="number"
+                          min={product?.minOrderQty ?? 1}
+                          max={product?.availableQuantity}
+                          step={product?.minOrderQty ?? 1}
+                          value={line.quantity}
+                          onChange={(event) => {
+                            const quantity = Number(event.target.value);
+                            if (Number.isFinite(quantity) && quantity > 0) onQuantityChange(line.productId, quantity);
+                          }}
+                        />
+                        <button type="button" aria-label={t("Augmenter la quantité")} disabled={product ? line.quantity + product.minOrderQty > product.availableQuantity : false} onClick={() => onQuantityChange(line.productId, line.quantity + (product?.minOrderQty ?? 1))}><Plus size={14} /></button>
+                      </div>
+                      <span>{product ? t(product.unit) : ""}</span>
+                      <button className="cart-remove" type="button" onClick={() => onRemove(line.productId)}><Trash2 size={14} /> {t("Retirer")}</button>
+                    </div>
+                  </article>
+                );
+              })}
+              <p className="cart-total-note">{t("Les prix et le total définitifs sont calculés et validés par le serveur au moment de la commande.")}</p>
+            </section>
+
+            <section className="checkout-panel">
+              <div className="checkout-section-heading"><h2>{t("Livraison")}</h2></div>
+              {authStatus === "checking" && <p className="checkout-help">{t("Vérification de votre compte…")}</p>}
+              {authStatus === "signed-out" && <div className="checkout-callout"><p>{t("Connectez-vous pour charger vos adresses et passer commande.")}</p><button className="button button-dark" type="button" onClick={goToAccount}>{t("Se connecter")} <ArrowRight size={15} /></button></div>}
+              {authStatus === "error" && <p className="checkout-error" role="alert">{authError}</p>}
+              {authStatus === "signed-in" && <>
+                <label className="checkout-label" htmlFor="checkout-address">{t("Adresse de livraison")}</label>
+                {addressesLoading ? <p className="checkout-help">{t("Chargement des adresses…")}</p> : addresses.length ? (
+                  <select id="checkout-address" value={selectedAddressId} onChange={(event) => setSelectedAddressId(event.target.value)} required>
+                    {addresses.map((address) => <option key={address.id} value={address.id}>{address.label || address.recipient} — {address.street}, {address.city}</option>)}
+                  </select>
+                ) : <p className="checkout-help">{t("Ajoutez une adresse pour continuer.")}</p>}
+                {addressError && <p className="checkout-error" role="alert">{addressError}</p>}
+                <button className="checkout-text-button" type="button" onClick={() => setShowAddressForm((current) => !current)}>{t(showAddressForm ? "Annuler" : "Ajouter une adresse")} <Plus size={14} /></button>
+                {showAddressForm && <form className="address-form" onSubmit={(event) => void saveAddress(event)}>
+                  <label className="checkout-label">{t("Libellé (facultatif)")}<input name="label" placeholder={t("Maison")} /></label>
+                  <label className="checkout-label">{t("Nom du destinataire")}<input name="recipient" minLength={2} maxLength={160} required /></label>
+                  <label className="checkout-label">{t("Téléphone")}<input name="phone" type="tel" placeholder="+216 20 000 000" pattern="(?:\\+216)?[24579][0-9]{7}" required /></label>
+                  <label className="checkout-label">{t("Adresse")}<input name="street" minLength={3} maxLength={240} autoComplete="street-address" required /></label>
+                  <div className="address-form-row">
+                    <label className="checkout-label">{t("Ville")}<input name="city" minLength={2} maxLength={100} autoComplete="address-level2" required /></label>
+                    <label className="checkout-label">{t("Code postal")}<input name="postalCode" maxLength={20} autoComplete="postal-code" /></label>
+                  </div>
+                  <label className="checkout-label">{t("Région")}<input name="region" defaultValue="Tunis" minLength={2} maxLength={100} required /></label>
+                  <button className="button button-dark" type="submit" disabled={addressSaving}>{t(addressSaving ? "Enregistrement…" : "Enregistrer l'adresse")}</button>
+                </form>}
+                <label className="checkout-label" htmlFor="checkout-zone">{t("Zone de livraison")}</label>
+                {zonesLoading ? <p className="checkout-help">{t("Chargement des zones…")}</p> : zones.length ? (
+                  <select id="checkout-zone" value={selectedZoneId} onChange={(event) => setSelectedZoneId(event.target.value)} required>
+                    {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}, {zone.city} — {formatPrice(Number(zone.feeTnd))}</option>)}
+                  </select>
+                ) : <p className="checkout-help">{t("Aucune zone de livraison n'est disponible.")}</p>}
+                {zoneError && <p className="checkout-error" role="alert">{zoneError}</p>}
+                {selectedZone && <p className="checkout-help">{t("Frais de livraison")}: {formatPrice(Number(selectedZone.feeTnd))}</p>}
+                <fieldset className="payment-choice">
+                  <legend>{t("Mode de paiement")}</legend>
+                  <label><input type="radio" name="payment" value="cash_on_delivery" checked readOnly /> {t("Espèces à la livraison")}</label>
+                  <small>{t("Seul le paiement à la livraison est proposé. Aucun paiement en ligne.")}</small>
+                </fieldset>
+                {checkoutError && <p className="checkout-error" role="alert">{checkoutError}</p>}
+                <button className="button button-dark checkout-submit" type="button" onClick={() => void submitOrder()} disabled={
+                  placingOrder ||
+                  addressesLoading ||
+                  zonesLoading ||
+                  !selectedAddressId ||
+                  !selectedZoneId ||
+                  orderProductIds !== lines.length
+                }>{t(placingOrder ? "Envoi de la commande…" : "Confirmer la commande")} <ArrowRight size={15} /></button>
+              </>}
+            </section>
+          </div>
+          <section className="order-review">
+            <div className="checkout-section-heading"><h2>{t("Récapitulatif des articles")}</h2></div>
+            {lines.map((line) => {
+              const product = products[line.productId];
+              return <p key={line.productId}><span>{product ? t(product.name) : t("Produit")} × {line.quantity} {product ? t(product.unit) : ""}</span><strong>{product ? formatPrice(product.price) : "—"}{product ? ` / ${t(product.unit)}` : ""}</strong></p>;
+            })}
+            <p className="order-review-total">{t("Total final")}: <strong>{t("calculé par le serveur après validation")}</strong></p>
+          </section>
+        </>
+      )}
     </section>
   );
 }
 
-function Footer({ showCatalog, goHome }: { showCatalog: (category?: Category) => void; goHome: () => void }) {
+function Footer({ showCatalog, goHome }: { showCatalog: (category?: string) => void; goHome: () => void }) {
+  const { t } = useLanguage();
   const goToSection = (id: string) => {
     goHome();
     window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: "smooth" }), 0);
@@ -550,12 +1238,12 @@ function Footer({ showCatalog, goHome }: { showCatalog: (category?: Category) =>
   return (
     <footer className="site-footer">
       <div className="footer-main">
-        <div className="footer-brand-column"><Logo inverse onClick={goHome} /><p>Tous vos produits.<br />Un seul marché.</p><span className="footer-location"><MapPin size={14} /> Un projet pour le Grand Tunis</span></div>
-        <div className="footer-column"><span className="footer-heading">Explorer</span><button onClick={() => showCatalog()}>Tout le marché</button><button onClick={() => showCatalog("Fruits & légumes")}>Fruits & légumes</button><button onClick={() => showCatalog("Artisanat local")}>Produits locaux</button><button onClick={() => showCatalog("Épicerie")}>Épicerie</button></div>
-        <div className="footer-column"><span className="footer-heading">MARCHÉO</span><button onClick={() => goToSection("engagements")}>Comment ça marche</button><button onClick={() => goToSection("producteurs")}>Producteurs</button><button onClick={() => goToSection("professionnels")}>Espace professionnel</button><button onClick={() => goToSection("newsletter")}>Suivre le lancement</button></div>
-        <div className="footer-contact"><span className="footer-heading">Informations</span><p>Projet en préparation pour le Grand Tunis. Les ventes, la livraison et le support ne sont pas encore activés.</p><button className="footer-email" onClick={() => showCatalog()}>Découvrir le catalogue <ArrowUpRight size={15} /></button></div>
+        <div className="footer-brand-column"><Logo inverse onClick={goHome} /><p>{t("Tous vos produits. Un seul marché.")}</p><span className="footer-location"><MapPin size={14} /> {t("Un projet pour le Grand Tunis")}</span></div>
+        <div className="footer-column"><span className="footer-heading">{t("Explorer")}</span><button onClick={() => showCatalog()}>{t("Tout le marché")}</button><button onClick={() => showCatalog("Fruits & légumes")}>{t("Fruits & légumes")}</button><button onClick={() => showCatalog("Artisanat local")}>{t("Produits locaux")}</button><button onClick={() => showCatalog("Épicerie")}>{t("Épicerie")}</button></div>
+        <div className="footer-column"><span className="footer-heading">MARCHÉO</span><button onClick={() => goToSection("engagements")}>{t("Comment ça marche")}</button><button onClick={() => goToSection("producteurs")}>{t("Producteurs")}</button><button onClick={() => goToSection("professionnels")}>{t("Espace professionnel")}</button><button onClick={() => goToSection("newsletter")}>{t("Suivre le lancement")}</button></div>
+        <div className="footer-contact"><span className="footer-heading">{t("Informations")}</span><p>{t("Projet en préparation pour le Grand Tunis. Les ventes, la livraison et le support ne sont pas encore activés.")}</p><button className="footer-email" onClick={() => showCatalog()}>{t("Découvrir le catalogue")} <ArrowUpRight size={15} /></button></div>
       </div>
-      <div className="footer-bottom"><span>© {new Date().getFullYear()} MARCHÉO — Concept de marketplace alimentaire.</span><span>Une identité pensée pour le marché d'aujourd'hui.</span><a href="#home">Retour en haut <ArrowUpRight size={13} /></a></div>
+      <div className="footer-bottom"><span>© {new Date().getFullYear()} MARCHÉO — {t("Concept de marketplace alimentaire.")}</span><span>{t("Une identité pensée pour le marché d'aujourd'hui.")}</span><a href="#home">{t("Retour en haut")} <ArrowUpRight size={13} /></a></div>
     </footer>
   );
 }

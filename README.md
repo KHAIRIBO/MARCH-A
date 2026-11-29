@@ -1,0 +1,45 @@
+# MARCHÉO
+
+MARCHÉO is a French-first food marketplace for Grand Tunis. The storefront uses React/Vite; the API is Node.js/Express and accesses Supabase through its Data API.
+
+## Setup
+
+Requirements: Node.js 20+ and npm.
+
+1. Install dependencies:
+
+   ```powershell
+   npm install
+   ```
+
+2. Copy `.env.example` to `.env`. Set `SUPABASE_SECRET_KEY` to a newly rotated server-only key from the Supabase dashboard. Set `JWT_SECRET` to a random value of at least 32 characters. Never put the secret key in frontend variables or source control.
+
+3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies and the atomic checkout function; they do not delete existing records.
+
+4. Seed only missing roles and marketplace categories:
+
+   ```powershell
+   npm run db:seed
+   ```
+
+   No sample products, orders, users, or sales are created.
+   To grant admin privileges, register an account first, set `ADMIN_EMAIL` to its email in `.env`, then rerun the seed. The seed promotes only that account and does not create or alter its password.
+
+5. Start the website and API:
+
+   ```powershell
+   npm run dev
+   ```
+
+   Open `http://localhost:5173`. The API listens on `http://localhost:4000`.
+
+## Validation
+
+```powershell
+npm run typecheck:server
+npm run build
+```
+
+The public catalogue is loaded from published Supabase product records. Add real products in the admin interface before expecting the storefront to show products. Checkout uses server-calculated prices, cash on delivery, and the `create_customer_order` PostgreSQL function to reserve stock atomically.
+
+Local image uploads are stored under `./uploads`; production requires persistent storage or an object-storage integration. GPS tracking and online payment processing are not integrated.
