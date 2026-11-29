@@ -9,18 +9,15 @@ const configSchema = z.object({
   CLIENT_ORIGIN: z.string().url().default("http://localhost:5173"),
   SUPABASE_URL: z.string().url(),
   SUPABASE_SECRET_KEY: z.string().min(1),
-  JWT_SECRET: z.string().min(32),
+  JWT_SECRET: z.string().min(32).optional(),
   UPLOAD_DIR: z.string().default("./uploads"),
 });
-
-if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32)) {
-  throw new Error("JWT_SECRET must be set to a random value of at least 32 characters in production.");
-}
 
 const parsed = configSchema.safeParse({
   ...process.env,
   SUPABASE_URL: process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL,
-  JWT_SECRET: process.env.JWT_SECRET ?? randomBytes(32).toString("hex"),
+  JWT_SECRET: process.env.JWT_SECRET
+    ?? (process.env.NODE_ENV === "production" ? undefined : randomBytes(32).toString("hex")),
 });
 
 if (!parsed.success) {

@@ -32,10 +32,17 @@ export const requireUser: RequestHandler = async (request, _response, next) => {
     next(new HttpError(401, "AUTHENTICATION_REQUIRED", "Please sign in to continue."));
     return;
   }
+  let secret: string;
+  try {
+    secret = requireJwtSecret();
+  } catch (error) {
+    next(error);
+    return;
+  }
 
   let userId: string;
   try {
-    const payload = jwt.verify(token, config.JWT_SECRET, { issuer: "marcha-api" });
+    const payload = jwt.verify(token, secret, { issuer: "marcha-api" });
     if (typeof payload === "string" || typeof payload.sub !== "string") {
       throw new Error("Invalid session.");
     }
@@ -84,7 +91,8 @@ export const requireAdmin: RequestHandler = (request, _response, next) => {
 };
 
 export function createSessionToken(userId: string): string {
-  return jwt.sign({ sub: userId }, config.JWT_SECRET, {
+  const secret = requireJwtSecret();
+  return jwt.sign({ sub: userId }, secret, {
     expiresIn: "8h",
     issuer: "marcha-api",
   });
@@ -92,4 +100,13 @@ export function createSessionToken(userId: string): string {
 
 export function readSessionSubject(payload: string | JwtPayload): string | null {
   return typeof payload === "string" || typeof payload.sub !== "string" ? null : payload.sub;
+}
+
+function requireJwtSecret(): string {
+  if (config.JWT_SECRET) return config.JWT_SECRET;
+  throw new HttpError(
+    503,
+    "AUTHENTICATION_NOT_CONFIGURED",
+    "Authentication is unavailable until JWT_SECRET is configured on the server.",
+  );
 }
