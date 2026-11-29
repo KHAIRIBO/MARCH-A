@@ -599,12 +599,12 @@ function AccountPage() {
   const [message, setMessage] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [user, setUser] = useState<{ firstName: string; lastName: string; email: string; roles: string[] } | null>(null);
+  const [user, setUser] = useState<{ firstName: string; lastName: string; email: string } | null>(null);
   const [orders, setOrders] = useState<{ id: string; orderNumber: string; status: string; totalTnd: number; createdAt: string }[]>([]);
 
   useEffect(() => {
     const controller = new AbortController();
-    apiRequest<{ user: { firstName: string; lastName: string; email: string; roles: string[] } }>("/api/auth/me", { signal: controller.signal })
+    apiRequest<{ user: { firstName: string; lastName: string; email: string } }>("/api/auth/me", { signal: controller.signal })
       .then(({ user: current }) => {
         setUser(current);
         return apiRequest<{ orders: typeof orders }>("/api/customer/orders", { signal: controller.signal });
@@ -631,7 +631,7 @@ function AccountPage() {
         const lastName = lastParts.join(" ") || firstName;
         const phone = String(values.get("phone") ?? "").trim();
         const result = await apiRequest<{
-          user: { firstName: string; lastName: string; email: string; roles: string[] };
+          user: { firstName: string; lastName: string; email: string };
           confirmationRequired: boolean;
         }>("/api/auth/register", {
           method: "POST",
@@ -652,7 +652,7 @@ function AccountPage() {
         }
         return;
       }
-      const { user: current } = await apiRequest<{ user: { firstName: string; lastName: string; email: string; roles: string[] } }>("/api/auth/login", {
+      const { user: current } = await apiRequest<{ user: { firstName: string; lastName: string; email: string } }>("/api/auth/login", {
         method: "POST",
         body: JSON.stringify({ email, password }),
       });
@@ -683,7 +683,7 @@ function AccountPage() {
     return (
       <section className="utility-page">
         <div className="catalog-topline"><span>{t("VOTRE ESPACE MARCHÉO")}</span><span>{user.email}</span></div>
-        <div className="catalog-title"><div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div><div className="account-actions">{user.roles.includes("admin") && <a className="button button-dark" href="/admin"><ShieldCheck size={16} /> {t("Espace administration")} <ArrowRight size={15} /></a>}<button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button></div></div>
+        <div className="catalog-title"><div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div><button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button></div>
         <section className="admin-panel"><h2>{t("Historique des commandes")}</h2>{orders.length ? orders.map((order) => <p className="admin-list-row" key={order.id}><span>{order.orderNumber} · {new Date(order.createdAt).toLocaleDateString("fr-TN")} · {t(order.status)}</span><strong>{formatPrice(order.totalTnd)}</strong></p>) : <p>{t("Aucune commande enregistrée.")}</p>}</section>
         {message && <p className="access-message" role="status">{message}</p>}
       </section>
