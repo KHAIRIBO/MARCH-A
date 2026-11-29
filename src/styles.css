@@ -755,6 +755,8 @@ h1, h2, h3, p { margin-top: 0; }
 .product-detail-actions .product-unavailable { flex: 1; }
 .detail-favorite { width: 46px; min-width: 46px; display: inline-flex; align-items: center; justify-content: center; margin-top: 18px; border: 1px solid #d9d8cd; color: #647168; background: #fffefa; cursor: pointer; }
 .utility-page { min-height: 570px; padding-top: 34px; padding-bottom: 55px; }
+.account-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 9px; }
+.account-actions .button { min-height: 42px; }
 .utility-product-grid { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 14px; }
 .cart-empty { border: 1px solid #e3e1d7; background: #fbfaf6; }
 .account-page { min-height: 590px; display: grid; grid-template-columns: 1fr minmax(300px,430px); align-items: center; gap: 8%; padding: 65px 12%; background: #efede4; }

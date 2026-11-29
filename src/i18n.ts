@@ -95,6 +95,7 @@ const tunisianArabic: Record<string, string> = {
   "Heureux de vous retrouver": "مرحبا برجوعك",
   "Rejoindre MARCHÉO": "انضمّ لـ MARCHÉO",
   "Se connecter": "دخول",
+  "Espace administration": "فضاء الإدارة",
   "Créer un compte": "اعمل حساب",
   "Entrez vos identifiants pour continuer.": "اكتب معلومات الدخول باش تكمّل.",
   "L'inscription sera activée avec le compte client.": "التسجيل يتفعّل وقت إطلاق حساب الحرفاء.",
