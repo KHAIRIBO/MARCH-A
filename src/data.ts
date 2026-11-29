@@ -15,6 +15,9 @@ export type Product = {
   category: string;
   categoryId: string;
   price: number;
+  regularPrice: number;
+  discount: number;
+  promotion: PromotionBadge | null;
   unit: "kg" | "g" | "piece" | "litre" | "pack";
   minOrderQty: number;
   image: string;
@@ -25,6 +28,27 @@ export type Product = {
   availableQuantity: number;
   availability: "in_stock" | "out_of_stock";
   note: string;
+};
+
+export type PromotionBadge = {
+  id: string;
+  title: string;
+  discountType: "percentage" | "fixed";
+  discountValue: number;
+  endAt: string | null;
+  isFeatured: boolean;
+};
+
+export type PromotionCampaign = PromotionBadge & {
+  description: string;
+  bannerImageUrl: string | null;
+  startAt: string;
+  isActive: boolean;
+  displayPosition: "homepage" | "catalog" | "both";
+  productIds: string[];
+  categoryIds: string[];
+  products: Product[];
+  status: "inactive" | "scheduled" | "active" | "expired";
 };
 
 export function formatPrice(price: number) {

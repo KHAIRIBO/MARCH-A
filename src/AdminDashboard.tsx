@@ -13,15 +13,18 @@ import {
   Store,
   Truck,
   Settings,
+  Sparkles,
   Trash2,
   Users,
   X,
 } from "lucide-react";
 import { apiRequest } from "./api";
 import { formatPrice } from "./data";
+import AdminCategoriesPanel from "./AdminCategoriesPanel";
+import AdminPromotionsPanel from "./AdminPromotionsPanel";
 import "./admin.css";
 
-type AdminSection = "dashboard" | "products" | "categories" | "inventory" | "suppliers" | "orders" | "customers" | "delivery" | "settings";
+type AdminSection = "dashboard" | "products" | "categories" | "promotions" | "inventory" | "suppliers" | "orders" | "customers" | "delivery" | "settings";
 type AdminUser = { id: string; email: string; firstName: string; lastName: string; roles: string[] };
 type Category = { id: string; name: string; slug: string; imageUrl: string | null; description?: string | null; isVisible?: boolean; sortOrder?: number; parentId?: string | null; _count?: { products: number } };
 type Supplier = { id: string; name: string; email: string | null; phone: string | null; status: string; _count?: { products: number } };
@@ -29,6 +32,7 @@ type DeliveryZone = { id: string; name: string; city: string; feeTnd: number; is
 type AdminProduct = {
   id: string;
   name: string;
+  sku: string | null;
   description: string;
   categoryId: string;
   category: { id: string; name: string };
@@ -41,7 +45,7 @@ type AdminProduct = {
   status: "draft" | "pending" | "published" | "archived";
   isFeatured: boolean;
   images: { id: string; url: string; altText: string | null; sortOrder: number }[];
-  inventory: { quantity: number; lowStockAt: number } | null;
+  inventory: { quantity: number; reservedQty: number; availableQuantity: number; lowStockAt: number } | null;
 };
 type Dashboard = {
   metrics: {
@@ -61,6 +65,7 @@ type ProductDraft = {
   id?: string;
   name: string;
   description: string;
+  sku: string;
   categoryId: string;
   priceTnd: string;
   unit: AdminProduct["unit"];
@@ -70,7 +75,7 @@ type ProductDraft = {
   origin: string;
   source: AdminProduct["source"];
   supplierId: string;
-  status: AdminProduct["status"];
+  status: AdminProduct["status"] | "out_of_stock";
   isFeatured: boolean;
   images: DraftImage[];
 };
@@ -79,6 +84,7 @@ const sections: { id: AdminSection; label: string; icon: typeof LayoutDashboard 
   { id: "dashboard", label: "Vue d’ensemble", icon: LayoutDashboard },
   { id: "products", label: "Produits", icon: Package },
   { id: "categories", label: "Catégories", icon: FolderTree },
+  { id: "promotions", label: "Promotions", icon: Sparkles },
   { id: "inventory", label: "Inventaire", icon: Boxes },
   { id: "suppliers", label: "Fournisseurs", icon: Store },
   { id: "orders", label: "Commandes", icon: ClipboardList },
@@ -99,6 +105,7 @@ const allowedOrderTransitions: Record<string, string[]> = {
 const blankDraft = (categoryId = ""): ProductDraft => ({
   name: "",
   description: "",
+  sku: "",
   categoryId,
   priceTnd: "",
   unit: "kg",
@@ -113,19 +120,6 @@ const blankDraft = (categoryId = ""): ProductDraft => ({
   images: [],
 });
 
-async function uploadCategoryImage(file: File): Promise<string> {
-  const body = new FormData();
-  body.append("images", file);
-  body.append("kind", "categories");
-  const result = await apiRequest<{ images: { url: string }[] }>("/api/admin/uploads", {
-    method: "POST",
-    body,
-  });
-  const image = result.images[0];
-  if (!image) throw new Error("L’image de catégorie n’a pas été téléversée.");
-  return image.url;
-}
-
 function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "La requête a échoué.";
 }
@@ -139,6 +133,9 @@ export default function AdminDashboard() {
   const [loginBusy, setLoginBusy] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   const [productStatus, setProductStatus] = useState("");
+  const [productPage, setProductPage] = useState(1);
+  const [productPages, setProductPages] = useState(1);
+  const [productSort, setProductSort] = useState("updatedAt-desc");
   const [products, setProducts] = useState<AdminProduct[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -151,22 +148,6 @@ export default function AdminDashboard() {
   const [zoneDraft, setZoneDraft] = useState({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "" });
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saving, setSaving] = useState(false);
-  const [categoryName, setCategoryName] = useState("");
-  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
-  const [categoryImagePreview, setCategoryImagePreview] = useState("");
-  const [categorySaving, setCategorySaving] = useState(false);
-  const [categoryImageSavingId, setCategoryImageSavingId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!categoryImageFile) {
-      setCategoryImagePreview("");
-      return;
-    }
-    const preview = URL.createObjectURL(categoryImageFile);
-    setCategoryImagePreview(preview);
-    return () => URL.revokeObjectURL(preview);
-  }, [categoryImageFile]);
-
   const loadSection = useCallback(async (target: AdminSection) => {
     setSection(target);
     setError("");
@@ -177,15 +158,22 @@ export default function AdminDashboard() {
         const result = await apiRequest<Dashboard>("/api/admin/dashboard");
         setDashboard(result);
       } else if (target === "products") {
-        const params = new URLSearchParams({ pageSize: "100" });
+        const [sortBy, sortDirection] = productSort.split("-");
+        const params = new URLSearchParams({
+          page: String(productPage),
+          pageSize: "20",
+          sortBy,
+          sortDirection,
+        });
         if (productSearch.trim()) params.set("search", productSearch.trim());
         if (productStatus) params.set("status", productStatus);
         const [result, categoryResult, supplierResult] = await Promise.all([
-          apiRequest<{ products: AdminProduct[] }>(`/api/admin/products?${params}`),
+          apiRequest<{ products: AdminProduct[]; pagination: { pages: number } }>(`/api/admin/products?${params}`),
           apiRequest<{ categories: Category[] }>("/api/admin/categories"),
           apiRequest<{ suppliers: Supplier[] }>("/api/admin/suppliers?status=approved"),
         ]);
         setProducts(result.products);
+        setProductPages(result.pagination.pages);
         setCategories(categoryResult.categories);
         setSuppliers(supplierResult.suppliers);
       } else if (target === "categories") {
@@ -206,6 +194,8 @@ export default function AdminDashboard() {
       } else if (target === "delivery") {
         const result = await apiRequest<{ zones: DeliveryZone[] }>("/api/admin/delivery-zones");
         setDeliveryZones(result.zones);
+      } else if (target === "promotions") {
+        return;
       } else {
         const result = await apiRequest<{ settings: { key: string; value: Record<string, unknown> }[] }>("/api/admin/settings");
         const store = result.settings.find((setting) => setting.key === "store")?.value;
@@ -223,7 +213,7 @@ export default function AdminDashboard() {
     } finally {
       setLoading(false);
     }
-  }, [productSearch, productStatus, user]);
+  }, [productPage, productSearch, productSort, productStatus, user]);
 
   useEffect(() => {
     let active = true;
@@ -305,17 +295,18 @@ export default function AdminDashboard() {
       const imageUrls = draft.images.map((image) => image.file ? uploaded[uploadIndex++].url : image.url as string);
       const payload = {
         name: draft.name,
+        sku: draft.sku.trim() || null,
         description: draft.description,
         categoryId: draft.categoryId,
         priceTnd: Number(draft.priceTnd),
         unit: draft.unit,
-        quantity: Number(draft.quantity),
+        quantity: draft.status === "out_of_stock" ? 0 : Number(draft.quantity),
         lowStockAt: Number(draft.lowStockAt),
         minOrderQty: Number(draft.minOrderQty),
         origin: draft.origin,
         source: draft.source,
         supplierId: draft.source === "marketplace" ? draft.supplierId : null,
-        status: draft.status,
+        status: draft.status === "out_of_stock" ? "published" : draft.status,
         isFeatured: draft.isFeatured,
         imageUrls,
       };
@@ -336,6 +327,7 @@ export default function AdminDashboard() {
   const editProduct = (product: AdminProduct) => setDraft({
     id: product.id,
     name: product.name,
+    sku: product.sku ?? "",
     description: product.description,
     categoryId: product.categoryId,
     priceTnd: String(product.priceTnd),
@@ -346,7 +338,9 @@ export default function AdminDashboard() {
     origin: product.origin,
     source: product.source,
     supplierId: product.supplierId ?? "",
-    status: product.status,
+    status: product.status === "published" && (product.inventory?.availableQuantity ?? 0) <= 0
+      ? "out_of_stock"
+      : product.status,
     isFeatured: product.isFeatured,
     images: product.images.map((image) => ({ key: image.id, url: image.url, preview: image.url })),
   });
@@ -398,80 +392,6 @@ export default function AdminDashboard() {
     const image = draft.images[index];
     if (image.file) URL.revokeObjectURL(image.preview);
     setDraft({ ...draft, images: draft.images.filter((_, position) => position !== index) });
-  };
-
-  const createCategory = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setCategorySaving(true);
-    setError("");
-    setNotice("");
-    try {
-      const imageUrl = categoryImageFile ? await uploadCategoryImage(categoryImageFile) : null;
-      await apiRequest("/api/admin/categories", {
-        method: "POST",
-        body: JSON.stringify({ name: categoryName, imageUrl, isVisible: true, sortOrder: categories.length }),
-      });
-      setCategoryName("");
-      setCategoryImageFile(null);
-      setNotice("Catégorie créée.");
-      await loadSection("categories");
-    } catch (requestError) {
-      setError(messageOf(requestError));
-    } finally {
-      setCategorySaving(false);
-    }
-  };
-
-  const updateCategoryImage = async (category: Category, file: File) => {
-    setCategoryImageSavingId(category.id);
-    setError("");
-    setNotice("");
-    try {
-      const imageUrl = await uploadCategoryImage(file);
-      await apiRequest(`/api/admin/categories/${category.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ imageUrl }),
-      });
-      setNotice(`Photo de « ${category.name} » mise à jour.`);
-      await loadSection("categories");
-    } catch (requestError) {
-      setError(messageOf(requestError));
-    } finally {
-      setCategoryImageSavingId(null);
-    }
-  };
-
-  const editCategory = async (category: Category) => {
-    const name = window.prompt("Nom de la catégorie :", category.name);
-    if (!name || name.trim() === category.name) return;
-    try {
-      await apiRequest(`/api/admin/categories/${category.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          name: name.trim(),
-          description: category.description ?? null,
-          imageUrl: category.imageUrl,
-          isVisible: category.isVisible ?? true,
-          sortOrder: category.sortOrder ?? 0,
-          parentId: category.parentId ?? null,
-        }),
-      });
-      setNotice("Catégorie mise à jour.");
-      await loadSection("categories");
-    } catch (requestError) {
-      setError(messageOf(requestError));
-    }
-  };
-
-  const deleteCategory = async (category: Category) => {
-    if (!window.confirm(`Supprimer la catégorie « ${category.name} » ?`)) return;
-    try {
-      await apiRequest(`/api/admin/categories/${category.id}`, { method: "DELETE" });
-      setNotice("Catégorie supprimée.");
-      await loadSection("categories");
-    } catch (requestError) {
-      setError(messageOf(requestError));
-    }
   };
 
   const updateSupplier = async (supplier: Supplier, status: string) => {
@@ -623,46 +543,15 @@ export default function AdminDashboard() {
             {section === "dashboard" && dashboard && <DashboardView data={dashboard} />}
             {section === "products" && <section className="admin-panel">
               <div className="admin-panel-heading"><div><h2>Catalogue produits</h2><p>Les fiches publiques doivent être publiées et conformes aux règles fournisseurs.</p></div><button className="admin-primary" onClick={() => setDraft(blankDraft(categories[0]?.id))}><Plus size={16} /> Nouveau produit</button></div>
-              <div className="admin-toolbar"><label><Search size={16} /><input placeholder="Rechercher un produit" value={productSearch} onChange={(event) => setProductSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void loadSection("products"); }} /></label><select value={productStatus} onChange={(event) => { setProductStatus(event.target.value); window.setTimeout(() => void loadSection("products"), 0); }}><option value="">Tous les statuts</option><option value="draft">Brouillon</option><option value="pending">En attente</option><option value="published">Publié</option><option value="archived">Archivé</option></select></div>
-              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Produit</th><th>Catégorie</th><th>Prix</th><th>Stock</th><th>Statut</th><th>Actions</th></tr></thead><tbody>
-                {products.map((product) => <tr key={product.id}><td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<strong>{product.name}</strong></div></td><td>{product.category.name}</td><td>{formatPrice(product.priceTnd)} / {product.unit}</td><td>{product.inventory?.quantity ?? 0} {product.unit}</td><td><span className={`admin-status ${product.status}`}>{product.status}</span></td><td><button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button><button className="admin-icon-danger" aria-label={`Supprimer ${product.name}`} onClick={() => void deleteProduct(product)}><Trash2 size={15} /></button></td></tr>)}
-                {!products.length && <tr><td colSpan={6}>Aucun produit trouvé.</td></tr>}
+              <div className="admin-toolbar"><label><Search size={16} /><input placeholder="Rechercher un produit" value={productSearch} onChange={(event) => { setProductSearch(event.target.value); setProductPage(1); }} onKeyDown={(event) => { if (event.key === "Enter") void loadSection("products"); }} /></label><select value={productStatus} onChange={(event) => { setProductStatus(event.target.value); setProductPage(1); }}><option value="">Tous les statuts</option><option value="draft">Brouillon</option><option value="pending">En attente</option><option value="published">Publié</option><option value="archived">Archivé</option></select><select value={productSort} onChange={(event) => setProductSort(event.target.value)} aria-label="Trier les produits"><option value="updatedAt-desc">Plus récents</option><option value="name-asc">Nom A–Z</option><option value="price-asc">Prix croissant</option><option value="price-desc">Prix décroissant</option></select></div>
+              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Produit</th><th>Référence</th><th>Catégorie</th><th>Prix</th><th>Stock</th><th>Statut</th><th>À la une</th><th>Actions</th></tr></thead><tbody>
+                {products.map((product) => <tr key={product.id}><td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<strong>{product.name}</strong></div></td><td>{product.sku || "—"}</td><td>{product.category.name}</td><td>{formatPrice(product.priceTnd)} / {product.unit}</td><td>{product.inventory?.availableQuantity ?? 0} {product.unit}</td><td><span className={`admin-status ${product.inventory?.availableQuantity === 0 && product.status === "published" ? "out_of_stock" : product.status}`}>{product.status === "published" && product.inventory?.availableQuantity === 0 ? "Rupture de stock" : product.status}</span></td><td>{product.isFeatured ? "Oui" : "Non"}</td><td><button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button><button className="admin-icon-danger" aria-label={`Supprimer ${product.name}`} onClick={() => void deleteProduct(product)}><Trash2 size={15} /></button></td></tr>)}
+                {!products.length && <tr><td colSpan={8}>Aucun produit trouvé.</td></tr>}
               </tbody></table></div>
+              <div className="admin-pagination"><span>Page {productPage} sur {Math.max(productPages, 1)}</span><button className="admin-secondary" disabled={productPage <= 1} onClick={() => setProductPage((current) => Math.max(current - 1, 1))}>Précédente</button><button className="admin-secondary" disabled={productPage >= productPages} onClick={() => setProductPage((current) => Math.min(current + 1, productPages))}>Suivante</button></div>
             </section>}
-            {section === "categories" && <section className="admin-panel">
-              <div className="admin-panel-heading"><div><h2>Catégories</h2><p>Les catégories visibles alimentent la navigation publique.</p></div></div>
-              <form className="admin-category-form" onSubmit={createCategory}>
-                <input value={categoryName} onChange={(event) => setCategoryName(event.target.value)} placeholder="Nom de catégorie" minLength={2} required />
-                <label className="admin-file-button">Photo de catégorie<input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => {
-                  setCategoryImageFile(event.target.files?.[0] ?? null);
-                  event.currentTarget.value = "";
-                }} /></label>
-                {categoryImagePreview && <img className="admin-category-preview" src={categoryImagePreview} alt="Aperçu de la photo de catégorie" />}
-                <button className="admin-primary" disabled={categorySaving}>{categorySaving ? "Enregistrement…" : <><Plus size={16} /> Ajouter</>}</button>
-              </form>
-              <div className="admin-table-wrap"><table className="admin-table">
-                <thead><tr><th>Catégorie</th><th>Photo</th><th>Identifiant</th><th>Produits</th><th>Actions</th></tr></thead>
-                <tbody>{categories.map((category) => <tr key={category.id}>
-                  <td>{category.name}</td>
-                  <td><div className="admin-category-image-cell">
-                    {category.imageUrl ? <img className="admin-category-thumb" src={category.imageUrl} alt={category.name} /> : <span className="admin-no-image">Sans photo</span>}
-                    <label className="admin-file-button admin-category-file-button">
-                      {categoryImageSavingId === category.id ? "Envoi…" : "Changer"}
-                      <input type="file" accept="image/jpeg,image/png,image/webp" disabled={categoryImageSavingId === category.id} onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) void updateCategoryImage(category, file);
-                        event.currentTarget.value = "";
-                      }} />
-                    </label>
-                  </div></td>
-                  <td>{category.slug}</td>
-                  <td>{category._count?.products ?? 0}</td>
-                  <td><button className="admin-text-button" onClick={() => void editCategory(category)}>Modifier</button><button className="admin-text-button danger" onClick={() => void deleteCategory(category)}>Supprimer</button></td>
-                </tr>)}
-                {!categories.length && <tr><td colSpan={5}>Aucune catégorie.</td></tr>}
-                </tbody>
-              </table></div>
-            </section>}
+            {section === "categories" && <AdminCategoriesPanel categories={categories} onReload={() => loadSection("categories")} onError={setError} onNotice={setNotice} />}
+            {section === "promotions" && <AdminPromotionsPanel onError={setError} onNotice={setNotice} />}
             {section === "inventory" && <section className="admin-panel"><h2>Inventaire</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Produit</th><th>Quantité</th><th>Réservé</th><th>Disponible</th><th>Seuil bas</th><th>Action</th></tr></thead><tbody>{inventory.map((entry) => { const product = entry.product as { id: string; name: string; unit: string }; return <tr key={product.id}><td>{product.name}</td><td><input className="admin-stock-input" type="number" min={Number(entry.reservedQty)} step="0.001" defaultValue={String(entry.quantity)} aria-label={`Quantité ${product.name}`} onBlur={(event) => { if (Number(event.target.value) !== Number(entry.quantity)) void updateInventory({ ...entry, quantity: event.target.value }); }} /> {product.unit}</td><td>{String(entry.reservedQty)}</td><td>{String(entry.availableQuantity)} {product.unit}</td><td>{String(entry.lowStockAt)}</td><td><span className={entry.isLowStock ? "admin-status rejected" : "admin-status published"}>{entry.isLowStock ? "Stock faible" : "OK"}</span></td></tr>; })}{!inventory.length && <tr><td colSpan={6}>Aucun stock enregistré.</td></tr>}</tbody></table></div></section>}
             {section === "suppliers" && <section className="admin-panel"><h2>Fournisseurs</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Entreprise</th><th>Contact</th><th>Statut</th><th>Produits</th><th>Validation</th></tr></thead><tbody>{suppliers.map((supplier) => <tr key={supplier.id}><td>{supplier.name}</td><td>{supplier.email ?? supplier.phone ?? "—"}</td><td><span className={`admin-status ${supplier.status}`}>{supplier.status}</span></td><td>{supplier._count?.products ?? 0}</td><td>{supplier.status === "pending" && <><button className="admin-text-button" onClick={() => void updateSupplier(supplier, "approved")}>Approuver</button><button className="admin-text-button danger" onClick={() => void updateSupplier(supplier, "rejected")}>Refuser</button></>}</td></tr>)}</tbody></table></div></section>}
             {section === "orders" && <section className="admin-panel"><h2>Commandes</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Numéro</th><th>Client</th><th>Date</th><th>Total</th><th>Statut</th><th>Étape suivante</th></tr></thead><tbody>{orders.map((entry) => { const status = String(entry.status); const next = allowedOrderTransitions[status] ?? []; return <tr key={String(entry.id)}><td>{String(entry.orderNumber)}</td><td>{String((entry.user as { email?: string })?.email ?? "—")}</td><td>{new Date(String(entry.createdAt)).toLocaleDateString("fr-TN")}</td><td>{formatPrice(Number(entry.totalTnd))}</td><td>{status}</td><td>{next.map((nextStatus) => <button key={nextStatus} className={`admin-text-button ${nextStatus === "cancelled" ? "danger" : ""}`} onClick={() => void updateOrder(String(entry.id), nextStatus)}>{nextStatus}</button>)}</td></tr>; })}</tbody></table></div></section>}
@@ -730,6 +619,7 @@ function ProductEditor({
         <form onSubmit={onSave}>
           <div className="admin-form-grid">
             <label>Nom du produit<input value={draft.name} onChange={(event) => update("name", event.target.value)} minLength={2} required /></label>
+            <label>Référence / SKU<input value={draft.sku} onChange={(event) => update("sku", event.target.value)} maxLength={100} /></label>
             <label>Catégorie<select value={draft.categoryId} onChange={(event) => update("categoryId", event.target.value)} required><option value="">Sélectionner</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
             <label className="admin-form-wide">Description<textarea value={draft.description} onChange={(event) => update("description", event.target.value)} minLength={5} rows={4} required /></label>
             <label>Prix (TND)<input type="number" step="0.001" min="0.001" value={draft.priceTnd} onChange={(event) => update("priceTnd", event.target.value)} required /></label>
@@ -740,7 +630,7 @@ function ProductEditor({
             <label>Origine<input value={draft.origin} onChange={(event) => update("origin", event.target.value)} minLength={2} required /></label>
             <label>Source<select value={draft.source} onChange={(event) => update("source", event.target.value as ProductDraft["source"])}><option value="marcha_direct">MARCHÉO Direct</option><option value="marketplace">Marketplace</option></select></label>
             {draft.source === "marketplace" && <label>Fournisseur approuvé<select value={draft.supplierId} onChange={(event) => update("supplierId", event.target.value)} required><option value="">Sélectionner</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>}
-            <label>Publication<select value={draft.status} onChange={(event) => update("status", event.target.value as ProductDraft["status"])}>{["draft", "pending", "published", "archived"].map((status) => <option key={status} value={status}>{status}</option>)}</select></label>
+            <label>Publication / disponibilité<select value={draft.status} onChange={(event) => update("status", event.target.value as ProductDraft["status"])}>{["draft", "pending", "published", "out_of_stock", "archived"].map((status) => <option key={status} value={status}>{status === "out_of_stock" ? "Rupture de stock" : status}</option>)}</select></label>
             <label className="admin-checkbox-label"><input type="checkbox" checked={draft.isFeatured} onChange={(event) => update("isFeatured", event.target.checked)} /> Produit à la une</label>
           </div>
           <div className="admin-image-upload"><label>Photos produit (JPG, PNG ou WebP · 8 Mo max · 8 images)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { onImages(event.target.files); event.currentTarget.value = ""; }} /></label><div className="admin-image-list">{draft.images.map((image, index) => <div className="admin-image-item" key={image.key}><img src={image.preview} alt={`Aperçu ${index + 1}`} /><span>{index + 1}</span><button type="button" onClick={() => onMoveImage(index, -1)} aria-label="Déplacer vers le début" disabled={index === 0}>↑</button><button type="button" onClick={() => onMoveImage(index, 1)} aria-label="Déplacer vers la fin" disabled={index === draft.images.length - 1}>↓</button><button type="button" onClick={() => onRemoveImage(index)} aria-label="Supprimer l’image"><Trash2 size={14} /></button></div>)}</div></div>

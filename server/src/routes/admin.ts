@@ -6,6 +6,7 @@ import { z } from "zod";
 import { supabase } from "../database.js";
 import { HttpError } from "../http.js";
 import { requireAdmin, requireUser } from "../middleware/auth.js";
+import { getPromotionStatus, loadPromotions } from "../promotion-pricing.js";
 
 const router = Router();
 const imageBucket = "marcheo-assets";
@@ -14,6 +15,7 @@ type ProductRow = {
   id: string;
   name: string;
   slug: string;
+  sku: string | null;
   description: string;
   categoryId: string;
   priceTnd: number;
@@ -40,9 +42,10 @@ const imageUrlSchema = z.union([
 
 const productInputSchema = z.object({
   name: z.string().trim().min(2).max(160),
+  sku: z.string().trim().max(100).nullable().optional().transform((value) => value || null),
   description: z.string().trim().min(5).max(10000),
   categoryId: z.string().min(1),
-  priceTnd: z.coerce.number().finite().positive().max(10000000),
+  priceTnd: z.coerce.number().finite().min(0.001).max(10000000),
   unit: z.enum(["kg", "g", "piece", "litre", "pack"]),
   quantity: z.coerce.number().finite().min(0).max(100000000),
   minOrderQty: z.coerce.number().finite().positive().max(100000000),
@@ -64,6 +67,7 @@ const productInputSchema = z.object({
 
 const categorySchema = z.object({
   name: z.string().trim().min(2).max(100),
+  slug: z.string().trim().min(1).max(120).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),
   description: z.string().trim().max(1000).nullable().optional(),
   imageUrl: z.string().url().max(2048).nullable().optional(),
   isVisible: z.boolean().default(true),
@@ -78,6 +82,35 @@ const slugify = (value: string) =>
 
 function throwDatabaseError(error: { message: string } | null, operation: string): void {
   if (error) throw new Error(`${operation}: ${error.message}`);
+}
+
+function throwSkuError(error: { code?: string; message?: string } | null, operation: string): void {
+  if (!error) return;
+  if (error.code === "23505" && error.message?.includes("sku")) {
+    throw new HttpError(409, "SKU_IN_USE", "This product reference is already used.");
+  }
+  throw new Error(`${operation}: ${error.message ?? "unknown database error"}`);
+}
+
+async function validateCategoryParent(parentId: string | null | undefined, categoryId?: string): Promise<void> {
+  if (parentId === undefined || parentId === null) return;
+  if (parentId === categoryId) {
+    throw new HttpError(400, "INVALID_CATEGORY_PARENT", "A category cannot be its own parent.");
+  }
+  const { data: parent, error } = await supabase.from("Category")
+    .select("id,parentId").eq("id", parentId).maybeSingle();
+  throwDatabaseError(error, "Could not validate parent category");
+  if (!parent || parent.parentId) {
+    throw new HttpError(400, "INVALID_CATEGORY_PARENT", "Choose an existing top-level category as the parent.");
+  }
+  if (categoryId) {
+    const { count, error: childrenError } = await supabase.from("Category")
+      .select("id", { count: "exact", head: true }).eq("parentId", categoryId);
+    throwDatabaseError(childrenError, "Could not validate category hierarchy");
+    if ((count ?? 0) > 0) {
+      throw new HttpError(409, "CATEGORY_NESTING_LIMIT", "Categories support one subcategory level.");
+    }
+  }
 }
 
 function mapProduct(product: ProductRow) {
@@ -117,6 +150,20 @@ async function validateProductRelations(input: z.infer<typeof productInputSchema
 
   if (current?.status === "published" && input.status === "published" && input.imageUrls.length === 0) {
     throw new HttpError(400, "PRODUCT_IMAGE_REQUIRED", "Published products need at least one product image.");
+  }
+}
+
+async function validateProductPromotionPrice(productId: string, categoryId: string, priceTnd: number): Promise<void> {
+  const promotions = await loadPromotions();
+  const hasInvalidDiscount = promotions.some((promotion) =>
+    promotion.isActive &&
+    getPromotionStatus(promotion) !== "expired" &&
+    promotion.discountType === "fixed" &&
+    promotion.discountValue >= priceTnd &&
+    (promotion.productIds.includes(productId) || promotion.categoryIds.includes(categoryId)),
+  );
+  if (hasInvalidDiscount) {
+    throw new HttpError(409, "PROMOTION_DISCOUNT_TOO_HIGH", "This product price must remain above any active fixed discount that targets it.");
   }
 }
 
@@ -221,10 +268,12 @@ router.get("/products", async (request, response) => {
     categoryId: z.string().optional(),
     status: z.enum(["draft", "pending", "published", "archived"]).optional(),
     page: z.coerce.number().int().min(1).default(1),
-    pageSize: z.coerce.number().int().min(1).max(100).default(50),
+    pageSize: z.coerce.number().int().min(1).max(500).default(50),
+    sortBy: z.enum(["name", "price", "createdAt", "updatedAt"]).default("updatedAt"),
+    sortDirection: z.enum(["asc", "desc"]).default("desc"),
   }).parse(request.query);
-  let productQuery = supabase.from("Product").select(productSelect)
-    .order("updatedAt", { ascending: false }).order("id", { ascending: false });
+  let productQuery =   supabase.from("Product").select(productSelect)
+    .order(query.sortBy === "price" ? "priceTnd" : query.sortBy, { ascending: query.sortDirection === "asc" }).order("id", { ascending: false });
   if (query.categoryId) productQuery = productQuery.eq("categoryId", query.categoryId);
   if (query.status) productQuery = productQuery.eq("status", query.status);
   const { data, error } = await productQuery;
@@ -234,14 +283,21 @@ router.get("/products", async (request, response) => {
   if (query.search) {
     const search = query.search.toLocaleLowerCase();
     products = products.filter((product) =>
-      product.name.toLocaleLowerCase().includes(search) || product.slug.toLocaleLowerCase().includes(search),
+      product.name.toLocaleLowerCase().includes(search) ||
+      product.slug.toLocaleLowerCase().includes(search) ||
+      product.sku?.toLocaleLowerCase().includes(search),
     );
+  }
+  if (query.sortBy === "price") {
+    products.sort((left, right) => (Number(left.priceTnd) - Number(right.priceTnd)) * (query.sortDirection === "asc" ? 1 : -1));
+  } else if (query.sortBy === "name") {
+    products.sort((left, right) => left.name.localeCompare(right.name) * (query.sortDirection === "asc" ? 1 : -1));
   }
   const total = products.length;
   const start = (query.page - 1) * query.pageSize;
   response.json({
     products: products.slice(start, start + query.pageSize).map(mapProduct),
-    pagination: { page: query.page, pageSize: query.pageSize, total },
+    pagination: { page: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) },
   });
 });
 
@@ -249,9 +305,11 @@ router.post("/products", async (request, response) => {
   const input = productInputSchema.parse(request.body);
   await validateProductRelations(input);
   const id = randomUUID();
+  await validateProductPromotionPrice(id, input.categoryId, input.priceTnd);
   const { data: created, error: productError } = await supabase.from("Product").insert({
     id,
     name: input.name,
+    sku: input.sku,
     slug: `${slugify(input.name)}-${randomUUID().slice(0, 8)}`,
     description: input.description,
     categoryId: input.categoryId,
@@ -264,7 +322,7 @@ router.post("/products", async (request, response) => {
     status: input.status,
     isFeatured: input.isFeatured ?? false,
   }).select(productSelect).single();
-  throwDatabaseError(productError, "Could not create product");
+  throwSkuError(productError, "Could not create product");
   if (!created) throw new Error("Could not create product: no product was returned.");
 
   if (input.imageUrls.length) {
@@ -298,6 +356,7 @@ router.patch("/products/:id", async (request, response) => {
   throwDatabaseError(currentError, "Could not load product");
   if (!current) throw new HttpError(404, "PRODUCT_NOT_FOUND", "This product does not exist.");
   await validateProductRelations(input, current as ProductRow);
+  await validateProductPromotionPrice(id, input.categoryId, input.priceTnd);
 
   const { data: inventory, error: inventoryError } = await supabase.from("Inventory")
     .select("*").eq("productId", id).maybeSingle();
@@ -310,6 +369,7 @@ router.patch("/products/:id", async (request, response) => {
   const now = new Date().toISOString();
   const { data: updated, error: updateError } = await supabase.from("Product").update({
     name: input.name,
+    sku: input.sku,
     ...(current.name !== input.name ? { slug: `${slugify(input.name)}-${randomUUID().slice(0, 8)}` } : {}),
     description: input.description,
     categoryId: input.categoryId,
@@ -323,7 +383,7 @@ router.patch("/products/:id", async (request, response) => {
     ...(input.isFeatured === undefined ? {} : { isFeatured: input.isFeatured }),
     updatedAt: now,
   }).eq("id", id).select(productSelect).single();
-  throwDatabaseError(updateError, "Could not update product");
+  throwSkuError(updateError, "Could not update product");
   if (!updated) throw new Error("Could not update product: no product was returned.");
 
   const { error: deleteImagesError } = await supabase.from("ProductImage").delete().eq("productId", id);
@@ -401,7 +461,7 @@ router.post("/products/bulk", async (request, response) => {
 router.post("/uploads", upload.array("images", 8), async (request, response) => {
   const files = request.files as Express.Multer.File[] | undefined;
   if (!files?.length) throw new HttpError(400, "IMAGES_REQUIRED", "Select at least one JPG, PNG, or WebP image.");
-  const kind = z.enum(["products", "categories"]).default("products").parse(request.body.kind);
+  const kind = z.enum(["products", "categories", "promotions"]).default("products").parse(request.body.kind);
   const storage = supabase.storage.from(imageBucket);
   const converted = await Promise.all(files.map(async (file) => {
     try {
@@ -462,9 +522,11 @@ router.get("/categories", async (_request, response) => {
 
 router.post("/categories", async (request, response) => {
   const input = categorySchema.parse(request.body);
+  await validateCategoryParent(input.parentId);
   const { data: category, error } = await supabase.from("Category").insert({
-    id: randomUUID(), ...input, slug: `${slugify(input.name)}-${randomUUID().slice(0, 6)}`,
+    id: randomUUID(), ...input, slug: input.slug ?? `${slugify(input.name)}-${randomUUID().slice(0, 6)}`,
   }).select("*").single();
+  if (error?.code === "23505") throw new HttpError(409, "CATEGORY_SLUG_IN_USE", "This category slug is already in use.");
   throwDatabaseError(error, "Could not create category");
   if (!category) throw new Error("Could not create category: no category was returned.");
   response.status(201).json({ category });
@@ -473,13 +535,15 @@ router.post("/categories", async (request, response) => {
 router.patch("/categories/:id", async (request, response) => {
   const id = z.string().min(1).max(100).parse(request.params.id);
   const input = categoryUpdateSchema.parse(request.body);
+  if (input.parentId !== undefined) await validateCategoryParent(input.parentId, id);
   const update = {
     ...input,
-    ...(input.name ? { slug: `${slugify(input.name)}-${randomUUID().slice(0, 6)}` } : {}),
+    ...(input.name && input.slug === undefined ? { slug: `${slugify(input.name)}-${randomUUID().slice(0, 6)}` } : {}),
     updatedAt: new Date().toISOString(),
   };
   const { data: category, error } = await supabase.from("Category").update(update)
     .eq("id", id).select("*").maybeSingle();
+  if (error?.code === "23505") throw new HttpError(409, "CATEGORY_SLUG_IN_USE", "This category slug is already in use.");
   throwDatabaseError(error, "Could not update category");
   if (!category) throw new HttpError(404, "CATEGORY_NOT_FOUND", "This category does not exist.");
   response.json({ category });
@@ -487,6 +551,12 @@ router.patch("/categories/:id", async (request, response) => {
 
 router.delete("/categories/:id", async (request, response) => {
   const id = z.string().min(1).max(100).parse(request.params.id);
+  const { count: childCount, error: childError } = await supabase.from("Category")
+    .select("id", { count: "exact", head: true }).eq("parentId", id);
+  throwDatabaseError(childError, "Could not check category subcategories");
+  if ((childCount ?? 0) > 0) {
+    throw new HttpError(409, "CATEGORY_HAS_CHILDREN", "Move or delete this category's subcategories before deleting it.");
+  }
   const { count, error: countError } = await supabase.from("Product")
     .select("id", { count: "exact", head: true }).eq("categoryId", id);
   throwDatabaseError(countError, "Could not check category products");

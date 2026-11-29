@@ -11,6 +11,7 @@ import adminRouter from "./routes/admin.js";
 import authRouter from "./routes/auth.js";
 import catalogRouter from "./routes/catalog.js";
 import customerRouter from "./routes/customer.js";
+import { adminPromotionsRouter, publicPromotionsRouter } from "./routes/promotions.js";
 import supplierRouter from "./routes/suppliers.js";
 
 const app = express();
@@ -61,6 +62,8 @@ app.use("/api/auth", authRouter);
 app.use("/api", catalogRouter);
 app.use("/api/suppliers", supplierRouter);
 app.use("/api/customer", customerRouter);
+app.use("/api/promotions", publicPromotionsRouter);
+app.use("/api/admin/promotions", adminPromotionsRouter);
 app.use("/api/admin", adminRouter);
 
 if (config.isProduction) {

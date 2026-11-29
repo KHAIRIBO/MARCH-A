@@ -1,4 +1,4 @@
-import type { Category, Product } from "./data";
+import type { Category, Product, PromotionCampaign } from "./data";
 
 export class ApiError extends Error {
   constructor(
@@ -35,6 +35,9 @@ export type ApiProduct = {
   description: string;
   category: { id: string; name: string; slug: string };
   priceTnd: number;
+  regularPriceTnd?: number;
+  discountTnd?: number;
+  promotion?: Product["promotion"];
   unit: Product["unit"];
   minOrderQty: number;
   origin: string;
@@ -52,6 +55,9 @@ export function mapProduct(product: ApiProduct): Product {
     category: product.category.name,
     categoryId: product.category.id,
     price: product.priceTnd,
+    regularPrice: product.regularPriceTnd ?? product.priceTnd,
+    discount: product.discountTnd ?? 0,
+    promotion: product.promotion ?? null,
     image: product.images[0]?.url ?? "",
     note: product.description,
   };
@@ -79,6 +85,9 @@ export async function fetchProducts(options: {
   search?: string;
   categorySlug?: string;
   sort?: "featured" | "newest" | "name" | "price";
+  minPrice?: number;
+  maxPrice?: number;
+  promotionsOnly?: boolean;
   page?: number;
   pageSize?: number;
   signal?: AbortSignal;
@@ -87,6 +96,9 @@ export async function fetchProducts(options: {
   if (options.search?.trim()) params.set("search", options.search.trim());
   if (options.categorySlug) params.set("categorySlug", options.categorySlug);
   if (options.sort) params.set("sort", options.sort);
+  if (options.minPrice !== undefined) params.set("minPrice", String(options.minPrice));
+  if (options.maxPrice !== undefined) params.set("maxPrice", String(options.maxPrice));
+  if (options.promotionsOnly) params.set("promotionsOnly", "true");
   if (options.page) params.set("page", String(options.page));
   if (options.pageSize) params.set("pageSize", String(options.pageSize));
   const query = params.size ? `?${params}` : "";
@@ -95,4 +107,15 @@ export async function fetchProducts(options: {
     pagination: { page: number; pageSize: number; total: number; pages: number };
   }>(`/api/products${query}`, { signal: options.signal });
   return { ...result, products: result.products.map(mapProduct) };
+}
+
+export async function fetchPromotions(signal?: AbortSignal): Promise<PromotionCampaign[]> {
+  const result = await apiRequest<{ promotions: (Omit<PromotionCampaign, "products"> & { products: ApiProduct[] })[] }>(
+    "/api/promotions",
+    { signal },
+  );
+  return result.promotions.map((promotion) => ({
+    ...promotion,
+    products: promotion.products.map(mapProduct),
+  }));
 }

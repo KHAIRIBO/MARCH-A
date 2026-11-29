@@ -14,7 +14,7 @@ Requirements: Node.js 20+ and npm.
 
 2. Copy `.env.example` to `.env`. Set `SUPABASE_ANON_KEY` to the project's public anon/publishable key and `SUPABASE_SECRET_KEY` to a server-only key. Never put the secret key in frontend variables or source control.
 
-3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies, atomic checkout functions, the public `marcheo-assets` Storage bucket, and Supabase Auth identity mapping; they do not delete existing records.
+3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies, atomic checkout functions, the public `marcheo-assets` Storage bucket, Supabase Auth identity mapping, and product promotions with server-calculated sale prices; they do not delete existing records.
 
 4. Seed only missing roles and marketplace categories:
 
@@ -41,12 +41,13 @@ npm run typecheck:server
 npm run build
 ```
 
-The public catalogue is loaded from published Supabase product records. Add real products in the admin interface before expecting the storefront to show products. Checkout uses server-calculated prices, cash on delivery, and the `create_customer_order` PostgreSQL function to reserve stock atomically.
+The public catalogue is loaded from published Supabase product records. Add real products in the admin interface before expecting the storefront to show products. Admins can manage categories, product details and inventory, and schedule product- or category-targeted promotion campaigns. Only currently active campaigns are shown publicly. Product cards, details, and cart previews use the server's effective price; checkout independently recalculates the non-stacking discount in the `create_customer_order` PostgreSQL function while reserving stock atomically.
 
-Admin product and category images are converted to WebP and stored in the public Supabase Storage bucket `marcheo-assets`. Only authorized admins can upload through the API. GPS tracking and online payment processing are not integrated.
+Admin product, category, and promotion images are converted to WebP and stored in the public Supabase Storage bucket `marcheo-assets`. Only authorized admins can upload through the API. GPS tracking and online payment processing are not integrated.
 
 ## Vercel deployment
 
+The Vite storefront is built as a static site. `vercel.json` routes `/api/*` requests through `api/handler.ts`, which restores the original API path before forwarding to Express, and falls back to `index.html` for client-side routes such as `/admin`. Keep the Vercel project root at this repository, with the build command `npm run test:server
 The Vite storefront is built as a static site. `vercel.json` routes `/api/*` requests through `api/handler.ts`, which restores the original API path before forwarding to Express, and falls back to `index.html` for client-side routes such as `/admin`. Keep the Vercel project root at this repository, with the build command `npm run build` and output directory `dist`.
 
 Configure these variables for the Vercel deployment; `.env` on your computer is not uploaded automatically:

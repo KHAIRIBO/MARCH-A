@@ -54,6 +54,32 @@
 .admin-status { padding: 5px 7px; border-radius: 10px; color: #6f6b49; background: #f4efd6; font-size: 9px; }
 .admin-status.published, .admin-status.approved { color: #285d3a; background: #e4f0e2; }
 .admin-status.archived, .admin-status.rejected, .admin-status.suspended { color: #8d4033; background: #f6e5e0; }
+.admin-status.out_of_stock, .admin-status.expired { color: #8d4033; background: #f6e5e0; }
+.admin-status.scheduled, .admin-status.inactive { color: #6f6b49; background: #f4efd6; }
+.admin-pagination { margin-top: 15px; display: flex; justify-content: flex-end; align-items: center; gap: 8px; color: #788078; font-size: 10px; }
+.admin-pagination span { margin-right: auto; }
+.admin-pagination button:disabled { opacity: .5; cursor: default; }
+.admin-promotion-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.admin-promotion-card { min-width: 0; overflow: hidden; border: 1px solid #e6e5dc; background: #fff; }
+.admin-promotion-banner { width: 100%; height: 150px; display: block; object-fit: cover; background: #e8e8df; }
+.admin-promotion-content { padding: 15px; }
+.admin-promotion-topline { display: flex; justify-content: space-between; align-items: center; gap: 8px; color: #788078; font-size: 9px; }
+.admin-promotion-content h3 { margin: 13px 0 6px; color: #24372f; font: 500 18px var(--serif); }
+.admin-promotion-content p { min-height: 34px; margin: 0 0 11px; color: #788078; font-size: 10px; line-height: 1.6; }
+.admin-promotion-discount { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; color: #9a4f38; font-size: 12px; }
+.admin-promotion-content > small { margin: 5px 0; display: flex; align-items: center; gap: 5px; color: #788078; font-size: 9px; }
+.admin-promotion-actions { margin-top: 12px; padding-top: 9px; display: flex; align-items: center; border-top: 1px solid #eeeee8; }
+.admin-promotion-editor { width: min(100%, 920px); }
+.admin-promotion-preview { max-width: 100%; max-height: 220px; object-fit: contain; object-position: left; }
+.admin-promotion-targets { margin: 17px 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.admin-promotion-targets fieldset { min-width: 0; padding: 10px; border: 1px solid #dfe1d8; }
+.admin-promotion-targets legend { padding: 0 5px; color: #566157; font-size: 10px; font-weight: 700; }
+.admin-promotion-options { max-height: 190px; overflow: auto; display: grid; gap: 4px; }
+.admin-promotion-options label { min-width: 0; padding: 6px; display: flex; align-items: start; gap: 8px; background: #fafaf7; color: #46534a; font-size: 10px; }
+.admin-promotion-options input { margin-top: 2px; accent-color: #153d30; }
+.admin-promotion-options span { min-width: 0; display: grid; gap: 3px; }
+.admin-promotion-options small { color: #80877e; font-size: 9px; }
+.admin-promotion-help { color: #788078; font-size: 10px; line-height: 1.6; }
 .admin-text-button { margin-right: 10px; padding: 4px 0; border: 0; color: #276343; background: none; font-size: 10px; cursor: pointer; }
 .admin-text-button.danger, .admin-icon-danger { color: #a14a3a; }
 .admin-icon-danger { padding: 5px; border: 0; background: none; cursor: pointer; }
@@ -127,6 +153,9 @@
   .admin-panel-heading { align-items: start; flex-direction: column; }
   .admin-toolbar { flex-direction: column; }
   .admin-toolbar > select { min-height: 38px; }
+  .admin-pagination { flex-wrap: wrap; }
+  .admin-promotion-grid, .admin-promotion-targets { grid-template-columns: 1fr; }
+  .admin-promotion-card { min-width: 0; }
   .admin-zone-form, .admin-settings-form { grid-template-columns: 1fr; }
   .admin-modal-backdrop { padding: 0; }
   .admin-editor { width: 100%; max-height: 100vh; min-height: 100vh; padding: 17px 13px; }
