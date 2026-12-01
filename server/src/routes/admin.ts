@@ -467,6 +467,7 @@ router.post("/products", async (request, response) => {
   const input = productInputSchema.parse(request.body);
   await validateProductRelations(input);
   const id = randomUUID();
+  const now = new Date().toISOString();
   await validateProductPromotionPrice(id, input.categoryId, input.priceTnd);
   const { data: created, error: productError } = await supabase.from("Product").insert({
     id,
@@ -483,6 +484,8 @@ router.post("/products", async (request, response) => {
     supplierId: input.supplierId || null,
     status: input.status,
     isFeatured: input.isFeatured ?? false,
+    createdAt: now,
+    updatedAt: now,
   }).select(productSelect).single();
   throwSkuError(productError, "Could not create product");
   if (!created) throw new Error("Could not create product: no product was returned.");
@@ -495,7 +498,13 @@ router.post("/products", async (request, response) => {
   }
   const inventoryId = randomUUID();
   const { error: inventoryError } = await supabase.from("Inventory").insert({
-    id: inventoryId, productId: id, quantity: input.quantity, reservedQty: 0, lowStockAt: input.lowStockAt,
+    id: inventoryId,
+    productId: id,
+    quantity: input.quantity,
+    reservedQty: 0,
+    lowStockAt: input.lowStockAt,
+    createdAt: now,
+    updatedAt: now,
   });
   throwDatabaseError(inventoryError, "Could not create product inventory");
   if (input.quantity > 0) {

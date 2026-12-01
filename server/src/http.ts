@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ErrorRequestHandler, RequestHandler } from "express";
 import { ZodError } from "zod";
 
@@ -35,7 +36,10 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, request, respo
   }
 
   if (error instanceof Error && "code" in error && error.code === "LIMIT_FILE_SIZE") {
-    response.status(413).json({ error: "FILE_TOO_LARGE", message: "Each image must be 8 MB or smaller." });
+    const message = request.path.endsWith("/products/import-csv")
+      ? "CSV files must be 2 MB or smaller."
+      : "Each image must be 8 MB or smaller.";
+    response.status(413).json({ error: "FILE_TOO_LARGE", message });
     return;
   }
 
@@ -44,13 +48,21 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, request, respo
     return;
   }
 
-  console.error("Unhandled API error:", {
+  const requestId = randomUUID();
+  console.error(JSON.stringify({
+    event: "api.unhandled_error",
+    requestId,
+    timestamp: new Date().toISOString(),
     method: request.method,
     path: request.path,
     name: error instanceof Error ? error.name : "UnknownError",
     code: error instanceof Error && "code" in error ? error.code : undefined,
     message: error instanceof Error ? error.message : "Unknown error",
     stack: error instanceof Error ? error.stack : undefined,
+  }));
+  response.setHeader("X-Request-Id", requestId);
+  response.status(500).json({
+    error: "INTERNAL_ERROR",
+    message: `The request could not be completed. Reference: ${requestId}`,
   });
-  response.status(500).json({ error: "INTERNAL_ERROR", message: "The request could not be completed." });
 };
