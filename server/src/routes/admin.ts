@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Router } from "express";
 import multer from "multer";
 import sharp from "sharp";
@@ -7,6 +7,7 @@ import { supabase } from "../database.js";
 import { HttpError } from "../http.js";
 import { requireAdmin, requireUser } from "../middleware/auth.js";
 import { getPromotionStatus, loadPromotions } from "../promotion-pricing.js";
+import { parseCsvRecords } from "../csv.js";
 
 const router = Router();
 const imageBucket = "marcheo-assets";
@@ -39,6 +40,11 @@ const imageUrlSchema = z.union([
   z.string().regex(/^\/uploads\/products\/[a-f0-9-]+\.webp$/i),
   z.string().url().max(2048),
 ]);
+const productCsvHeaders = ["product_name", "category", "price_tnd", "unit", "stock_quantity"];
+const productCsvUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+}).single("file");
 
 const productInputSchema = z.object({
   name: z.string().trim().min(2).max(160),
@@ -79,6 +85,21 @@ const categoryUpdateSchema = categorySchema.partial();
 const slugify = (value: string) =>
   value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
     .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 100) || "product";
+
+function csvProductUnit(value: string): "kg" | "g" | "piece" | "litre" | "pack" {
+  const normalized = value.trim().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (normalized === "kg") return "kg";
+  if (normalized === "g") return "g";
+  if (normalized === "litre" || normalized === "l") return "litre";
+  if (["paquet", "boite", "sachet", "lot", "pack"].includes(normalized)) return "pack";
+  if (["unite", "piece", "bouteille", "brique", "pot", "plaquette", "bombonne", "tube",
+    "barquette", "flacon", "morceau", "bidon", "bac", "tablette"].includes(normalized)) return "piece";
+  throw new HttpError(400, "INVALID_CSV_UNIT", `Unité CSV non prise en charge : ${value}.`);
+}
+
+function csvProductKey(name: string, categoryId: string): string {
+  return `${categoryId}\u0000${name.trim().normalize("NFKC").toLocaleLowerCase("fr")}`;
+}
 
 function throwDatabaseError(error: { message: string } | null, operation: string): void {
   if (error) throw new Error(`${operation}: ${error.message}`);
@@ -298,6 +319,147 @@ router.get("/products", async (request, response) => {
   response.json({
     products: products.slice(start, start + query.pageSize).map(mapProduct),
     pagination: { page: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) },
+  });
+});
+
+router.post("/products/import-csv", productCsvUpload, async (request, response) => {
+  const file = request.file;
+  if (!file) throw new HttpError(400, "CSV_REQUIRED", "Sélectionnez un fichier CSV.");
+  if (!file.originalname.toLocaleLowerCase().endsWith(".csv")) {
+    throw new HttpError(400, "INVALID_CSV_FILE", "Le fichier doit avoir l’extension .csv.");
+  }
+
+  let rows;
+  try {
+    rows = parseCsvRecords(file.buffer.toString("utf8"), productCsvHeaders, file.originalname);
+  } catch (error) {
+    throw new HttpError(400, "INVALID_CSV", error instanceof Error ? error.message : "Le fichier CSV est invalide.");
+  }
+  if (rows.length === 0 || rows.length > 500) {
+    throw new HttpError(400, "INVALID_CSV_ROW_COUNT", "Le CSV doit contenir entre 1 et 500 produits.");
+  }
+
+  const [{ data: categories, error: categoryError }, { data: existingProducts, error: productsError }] =
+    await Promise.all([
+      supabase.from("Category").select("id,name,parentId"),
+      supabase.from("Product").select("id,name,categoryId,sku"),
+    ]);
+  throwDatabaseError(categoryError, "Could not load categories for CSV import");
+  throwDatabaseError(productsError, "Could not load existing products for CSV import");
+
+  const categoryIds = new Map(
+    (categories ?? [])
+      .filter((category) => !category.parentId)
+      .map((category) => [category.name, category.id]),
+  );
+  const existingKeys = new Set(
+    (existingProducts ?? []).map((product) => csvProductKey(product.name, product.categoryId)),
+  );
+  const inputKeys = new Set<string>();
+  const prepared = rows.map((row, index) => {
+    const rowNumber = index + 2;
+    const name = row.product_name.trim();
+    const categoryName = row.category.trim();
+    const categoryId = categoryIds.get(categoryName);
+    const priceTnd = Number(row.price_tnd);
+    const stockIsMissing = row.stock_quantity.trim() === "";
+    const quantity = stockIsMissing ? 0 : Number(row.stock_quantity);
+    if (name.length < 2 || name.length > 160) {
+      throw new HttpError(400, "INVALID_CSV_PRODUCT_NAME", `Nom invalide à la ligne ${rowNumber}.`);
+    }
+    if (!categoryId) {
+      throw new HttpError(400, "INVALID_CSV_CATEGORY", `Catégorie inconnue à la ligne ${rowNumber} : ${categoryName}.`);
+    }
+    if (!Number.isFinite(priceTnd) || priceTnd < 0.001 || priceTnd > 10000000) {
+      throw new HttpError(400, "INVALID_CSV_PRICE", `Prix TND invalide à la ligne ${rowNumber}.`);
+    }
+    if (!Number.isFinite(quantity) || quantity < 0 || quantity > 100000000) {
+      throw new HttpError(400, "INVALID_CSV_STOCK", `Quantité invalide à la ligne ${rowNumber}.`);
+    }
+    const key = csvProductKey(name, categoryId);
+    if (inputKeys.has(key)) {
+      throw new HttpError(400, "DUPLICATE_CSV_PRODUCT", `Produit dupliqué à la ligne ${rowNumber} : ${name}.`);
+    }
+    inputKeys.add(key);
+    const stableCode = createHash("sha256").update(key).digest("hex").slice(0, 10);
+    return {
+      name,
+      categoryId,
+      priceTnd,
+      unit: csvProductUnit(row.unit),
+      quantity,
+      stockIsMissing,
+      key,
+      stableCode,
+      sku: `CSV-${slugify(categoryName).slice(0, 20)}-${slugify(name).slice(0, 55)}-${stableCode}`,
+      rowNumber,
+    };
+  });
+
+  let created = 0;
+  let skippedExisting = 0;
+  const rowsWithoutStock = prepared.filter((product) => product.stockIsMissing).length;
+  for (const product of prepared) {
+    if (existingKeys.has(product.key)) {
+      skippedExisting += 1;
+      continue;
+    }
+
+    const id = randomUUID();
+    const inventoryId = randomUUID();
+    const now = new Date().toISOString();
+    const description = product.stockIsMissing
+      ? "Import CSV. Stock physique MARCHÉO non renseigné; quantité vendable fixée à 0, sans prétendre à un comptage. Origine et image produit à confirmer avant publication."
+      : "Import CSV. Quantité de stock à vérifier avant publication. Origine et image produit à confirmer.";
+    const { error: insertProductError } = await supabase.from("Product").insert({
+      id,
+      name: product.name,
+      sku: product.sku,
+      slug: `${slugify(product.name).slice(0, 80)}-${product.stableCode}`,
+      description,
+      categoryId: product.categoryId,
+      priceTnd: product.priceTnd,
+      unit: product.unit,
+      minOrderQty: 1,
+      origin: "À vérifier",
+      source: "marcha_direct",
+      supplierId: null,
+      status: "draft",
+      isFeatured: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (insertProductError) {
+      throw new Error(`Could not import CSV row ${product.rowNumber}: ${insertProductError.message}`);
+    }
+
+    const { error: inventoryError } = await supabase.from("Inventory").insert({
+      id: inventoryId,
+      productId: id,
+      quantity: product.quantity,
+      reservedQty: 0,
+      lowStockAt: 5,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (inventoryError) {
+      const { error: rollbackError } = await supabase.from("Product").delete().eq("id", id);
+      if (rollbackError) {
+        throw new Error(`Inventory insert failed at CSV row ${product.rowNumber}, and rollback failed: ${rollbackError.message}`);
+      }
+      throw new Error(`Could not create inventory at CSV row ${product.rowNumber}: ${inventoryError.message}`);
+    }
+
+    existingKeys.add(product.key);
+    created += 1;
+  }
+
+  response.status(created ? 201 : 200).json({
+    created,
+    skippedExisting,
+    rowsWithoutStock,
+    savedAsDrafts: created,
+    imagesRequiredBeforePublishing: created,
   });
 });
 

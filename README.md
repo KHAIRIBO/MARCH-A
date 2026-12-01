@@ -42,6 +42,8 @@ Requirements: Node.js 20+ and npm.
 
    The command runs a dry run unless `--apply` is passed. It matches products to source SKUs and existing top-level categories, skips already imported SKUs, and does not upload product images. Blank stock values are saved as zero sellable quantity with an explicit physical-count warning in the draft description. Add verified stock, product images, and origin details before publishing.
 
+   Admins can also upload a CSV from **Admin → Produits**. Use the same five-column header; uploads are limited to 2 MB and 500 products, and duplicate name/category pairs are skipped.
+
 7. Start the website and API:
 
    ```powershell

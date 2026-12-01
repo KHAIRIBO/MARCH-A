@@ -27,8 +27,13 @@
 .admin-panel-heading h2 { margin: 0 0 5px; }
 .admin-panel-heading p { margin: 0; color: #788078; font-size: 11px; }
 .admin-primary, .admin-secondary { min-height: 39px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid #153d30; color: white; background: #153d30; font-size: 11px; font-weight: 600; cursor: pointer; }
-.admin-primary:disabled { opacity: .6; cursor: wait; }
+.admin-primary:disabled, .admin-secondary:disabled { opacity: .6; cursor: wait; }
 .admin-secondary { color: #35433a; background: white; border-color: #d7d9d0; }
+.admin-csv-import { margin: 0 0 17px; padding: 14px; display: grid; grid-template-columns: minmax(0,1.5fr) minmax(190px,1fr) auto; align-items: end; gap: 13px; border: 1px solid #e6e5dc; background: #f8f8f3; }
+.admin-csv-import strong { color: #263a30; font-size: 12px; }
+.admin-csv-import p { margin: 5px 0 0; color: #788078; font-size: 10px; line-height: 1.6; }
+.admin-csv-import label { display: grid; gap: 6px; color: #48564d; font-size: 10px; }
+.admin-csv-import input { width: 100%; min-width: 0; color: #48564d; font-size: 10px; }
 .admin-metric-grid { margin-bottom: 22px; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 13px; }
 .admin-metric { min-height: 103px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; border: 1px solid #e7e5dc; background: #fff; }
 .admin-metric span { color: #788078; font-size: 10px; }
@@ -151,6 +156,7 @@
   .admin-metric strong { font-size: 20px; }
   .admin-panel { padding: 14px; }
   .admin-panel-heading { align-items: start; flex-direction: column; }
+  .admin-csv-import { grid-template-columns: 1fr; align-items: stretch; }
   .admin-toolbar { flex-direction: column; }
   .admin-toolbar > select { min-height: 38px; }
   .admin-pagination { flex-wrap: wrap; }

@@ -15,6 +15,7 @@ import {
   Settings,
   Sparkles,
   Trash2,
+  Upload,
   Users,
   X,
 } from "lucide-react";
@@ -148,6 +149,8 @@ export default function AdminDashboard() {
   const [zoneDraft, setZoneDraft] = useState({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "" });
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [productCsv, setProductCsv] = useState<File | null>(null);
+  const [importingCsv, setImportingCsv] = useState(false);
   const loadSection = useCallback(async (target: AdminSection) => {
     setSection(target);
     setError("");
@@ -321,6 +324,38 @@ export default function AdminDashboard() {
       setError(messageOf(requestError));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const importProductCsv = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!productCsv) {
+      setError("Sélectionnez un fichier CSV.");
+      return;
+    }
+    const form = event.currentTarget;
+    const body = new FormData();
+    body.append("file", productCsv);
+    setImportingCsv(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{
+        created: number;
+        skippedExisting: number;
+        rowsWithoutStock: number;
+      }>("/api/admin/products/import-csv", { method: "POST", body });
+      form.reset();
+      setProductCsv(null);
+      await loadSection("products");
+      setNotice(
+        `${result.created} produit(s) importé(s) en brouillon; ${result.skippedExisting} déjà présent(s). ` +
+        `${result.rowsWithoutStock} ligne(s) sans quantité dans le CSV. Ajoutez les images, vérifiez le stock et confirmez l’origine avant publication.`,
+      );
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setImportingCsv(false);
     }
   };
 
@@ -542,7 +577,12 @@ export default function AdminDashboard() {
           <>
             {section === "dashboard" && dashboard && <DashboardView data={dashboard} />}
             {section === "products" && <section className="admin-panel">
-              <div className="admin-panel-heading"><div><h2>Catalogue produits</h2><p>Les fiches publiques doivent être publiées et conformes aux règles fournisseurs.</p></div><button className="admin-primary" onClick={() => setDraft(blankDraft(categories[0]?.id))}><Plus size={16} /> Nouveau produit</button></div>
+              <div className="admin-panel-heading"><div><h2>Catalogue produits</h2><p>Les fiches en brouillon ne sont pas visibles sur le site.</p></div><button className="admin-primary" onClick={() => setDraft(blankDraft(categories[0]?.id))}><Plus size={16} /> Nouveau produit</button></div>
+              <form className="admin-csv-import" onSubmit={importProductCsv}>
+                <div><strong>Importer un catalogue CSV</strong><p>Colonnes requises : product_name, category, price_tnd, unit, stock_quantity. Les nouvelles fiches restent en brouillon; le stock vide devient 0 vendable et doit être vérifié. Ajoutez une image et confirmez l’origine avant publication.</p></div>
+                <label>Fichier CSV<input type="file" accept=".csv,text/csv" onChange={(event) => setProductCsv(event.currentTarget.files?.[0] ?? null)} /></label>
+                <button className="admin-secondary" type="submit" disabled={!productCsv || importingCsv}><Upload size={15} />{importingCsv ? "Importation…" : "Importer le CSV"}</button>
+              </form>
               <div className="admin-toolbar"><label><Search size={16} /><input placeholder="Rechercher un produit" value={productSearch} onChange={(event) => { setProductSearch(event.target.value); setProductPage(1); }} onKeyDown={(event) => { if (event.key === "Enter") void loadSection("products"); }} /></label><select value={productStatus} onChange={(event) => { setProductStatus(event.target.value); setProductPage(1); }}><option value="">Tous les statuts</option><option value="draft">Brouillon</option><option value="pending">En attente</option><option value="published">Publié</option><option value="archived">Archivé</option></select><select value={productSort} onChange={(event) => setProductSort(event.target.value)} aria-label="Trier les produits"><option value="updatedAt-desc">Plus récents</option><option value="name-asc">Nom A–Z</option><option value="price-asc">Prix croissant</option><option value="price-desc">Prix décroissant</option></select></div>
               <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Produit</th><th>Référence</th><th>Catégorie</th><th>Prix</th><th>Stock</th><th>Statut</th><th>À la une</th><th>Actions</th></tr></thead><tbody>
                 {products.map((product) => <tr key={product.id}><td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<strong>{product.name}</strong></div></td><td>{product.sku || "—"}</td><td>{product.category.name}</td><td>{formatPrice(product.priceTnd)} / {product.unit}</td><td>{product.inventory?.availableQuantity ?? 0} {product.unit}</td><td><span className={`admin-status ${product.inventory?.availableQuantity === 0 && product.status === "published" ? "out_of_stock" : product.status}`}>{product.status === "published" && product.inventory?.availableQuantity === 0 ? "Rupture de stock" : product.status}</span></td><td>{product.isFeatured ? "Oui" : "Non"}</td><td><button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button><button className="admin-icon-danger" aria-label={`Supprimer ${product.name}`} onClick={() => void deleteProduct(product)}><Trash2 size={15} /></button></td></tr>)}
