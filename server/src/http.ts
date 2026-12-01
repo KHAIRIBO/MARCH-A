@@ -38,7 +38,9 @@ export const errorHandler: ErrorRequestHandler = (error: unknown, request, respo
   if (error instanceof Error && "code" in error && error.code === "LIMIT_FILE_SIZE") {
     const message = request.path.endsWith("/products/import-csv")
       ? "CSV files must be 2 MB or smaller."
-      : "Each image must be 8 MB or smaller.";
+      : request.path.endsWith("/products/images/by-sku")
+        ? "Each product image must be 3 MB or smaller."
+        : "Each image must be 8 MB or smaller.";
     response.status(413).json({ error: "FILE_TOO_LARGE", message });
     return;
   }

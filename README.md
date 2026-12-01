@@ -44,6 +44,8 @@ Requirements: Node.js 20+ and npm.
 
    Admins can also upload a CSV from **Admin → Produits**. Use the same five-column header; uploads are limited to 2 MB and 500 products, and duplicate name/category pairs are skipped.
 
+   The product admin panel includes catalogue-readiness counts and bulk status, category, price, and per-product stock controls. Bulk-publishing requires a visible category, an image, approved supplier where applicable, and positive stock recorded through an admin stock adjustment. To upload authorized photos in batches, name each file with the exact product SKU/EAN (for example `6191466400023.jpg`); the image is matched to the product, converted to WebP, uploaded to `marcheo-assets`, and checked through its public URL. Each image upload is limited to 3 MB to fit Vercel's request limit. Google Images search results are not a reuse license.
+
 7. Start the website and API:
 
    ```powershell

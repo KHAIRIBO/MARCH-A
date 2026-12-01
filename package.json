@@ -10,7 +10,7 @@
     "dev:api": "tsx watch server/src/index.ts",
     "dev:web": "vite",
     "start": "tsx server/src/index.ts",
-    "test:server": "tsx --test server/src/promotion-pricing.test.ts server/src/csv.test.ts",
+    "test:server": "tsx --test server/src/promotion-pricing.test.ts server/src/csv.test.ts server/src/product-readiness.test.ts",
     "typecheck:server": "tsc -p tsconfig.server.json",
     "db:seed": "tsx server/src/seed.ts",
     "db:seed:categories": "tsx server/src/seed-categories.ts",

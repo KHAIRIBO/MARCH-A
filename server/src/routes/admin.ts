@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import sharp from "sharp";
@@ -8,6 +9,7 @@ import { HttpError } from "../http.js";
 import { requireAdmin, requireUser } from "../middleware/auth.js";
 import { getPromotionStatus, loadPromotions } from "../promotion-pricing.js";
 import { parseCsvRecords } from "../csv.js";
+import { isProductReadyForPublication } from "../product-readiness.js";
 
 const router = Router();
 const imageBucket = "marcheo-assets";
@@ -45,6 +47,17 @@ const productCsvUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 2 * 1024 * 1024, files: 1 },
 }).single("file");
+const productImageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024, files: 1 },
+  fileFilter: (_request, file, callback) => {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.mimetype)) {
+      callback(new HttpError(400, "INVALID_IMAGE_TYPE", "Images must be JPG, PNG, or WebP."));
+      return;
+    }
+    callback(null, true);
+  },
+}).single("image");
 
 const productInputSchema = z.object({
   name: z.string().trim().min(2).max(160),
@@ -68,6 +81,9 @@ const productInputSchema = z.object({
   }
   if (product.status === "published" && product.imageUrls.length === 0) {
     context.addIssue({ code: "custom", path: ["imageUrls"], message: "Published products need at least one product image." });
+  }
+  if (product.status === "published" && product.quantity <= 0) {
+    context.addIssue({ code: "custom", path: ["quantity"], message: "Published products need a verified positive stock quantity." });
   }
 });
 
@@ -113,6 +129,16 @@ function throwSkuError(error: { code?: string; message?: string } | null, operat
   throw new Error(`${operation}: ${error.message ?? "unknown database error"}`);
 }
 
+async function loadVerifiedStockIds(inventoryIds: string[]): Promise<Set<string>> {
+  if (inventoryIds.length === 0) return new Set();
+  const { data, error } = await supabase.from("InventoryMovement")
+    .select("inventoryId,type")
+    .in("inventoryId", inventoryIds)
+    .in("type", ["received", "adjustment"]);
+  throwDatabaseError(error, "Could not load stock verification history");
+  return new Set((data ?? []).map((movement) => movement.inventoryId as string));
+}
+
 async function validateCategoryParent(parentId: string | null | undefined, categoryId?: string): Promise<void> {
   if (parentId === undefined || parentId === null) return;
   if (parentId === categoryId) {
@@ -155,9 +181,12 @@ function mapProduct(product: ProductRow) {
 
 async function validateProductRelations(input: z.infer<typeof productInputSchema>, current?: ProductRow) {
   const { data: category, error: categoryError } = await supabase.from("Category")
-    .select("id").eq("id", input.categoryId).maybeSingle();
+    .select("id,isVisible").eq("id", input.categoryId).maybeSingle();
   throwDatabaseError(categoryError, "Could not validate product category");
   if (!category) throw new HttpError(400, "INVALID_CATEGORY", "Select an existing product category.");
+  if (input.status === "published" && !category.isVisible) {
+    throw new HttpError(409, "CATEGORY_NOT_VISIBLE", "Products in a hidden category cannot be published.");
+  }
 
   if (input.source === "marketplace") {
     const { data: supplier, error: supplierError } = input.supplierId
@@ -283,6 +312,66 @@ router.get("/dashboard", async (_request, response) => {
   });
 });
 
+router.get("/products/completion", async (_request, response) => {
+  const [productsResult, inventoriesResult, imagesResult, categoriesResult, movementsResult, suppliersResult] =
+    await Promise.all([
+      supabase.from("Product").select("id,status,priceTnd,categoryId,source,supplierId,origin"),
+      supabase.from("Inventory").select("id,productId,quantity,reservedQty"),
+      supabase.from("ProductImage").select("productId"),
+      supabase.from("Category").select("id,isVisible"),
+      supabase.from("InventoryMovement").select("inventoryId,type").in("type", ["received", "adjustment"]),
+      supabase.from("Supplier").select("id,status"),
+    ]);
+  throwDatabaseError(productsResult.error, "Could not load catalogue completion products");
+  throwDatabaseError(inventoriesResult.error, "Could not load catalogue completion stock");
+  throwDatabaseError(imagesResult.error, "Could not load catalogue completion images");
+  throwDatabaseError(categoriesResult.error, "Could not load catalogue completion categories");
+  throwDatabaseError(movementsResult.error, "Could not load stock verification history");
+  throwDatabaseError(suppliersResult.error, "Could not load catalogue completion suppliers");
+
+  const products = productsResult.data ?? [];
+  const inventoryByProduct = new Map((inventoriesResult.data ?? []).map((item) => [item.productId, item]));
+  const productsWithImages = new Set((imagesResult.data ?? []).map((image) => image.productId));
+  const categoryIds = new Set((categoriesResult.data ?? []).filter((category) => category.isVisible).map((category) => category.id));
+  const verifiedInventoryIds = new Set((movementsResult.data ?? []).map((movement) => movement.inventoryId));
+  const approvedSupplierIds = new Set(
+    (suppliersResult.data ?? []).filter((supplier) => supplier.status === "approved").map((supplier) => supplier.id),
+  );
+  const productsWithoutImages = products.filter((product) => !productsWithImages.has(product.id)).length;
+  const productsWithoutVerifiedStock = products.filter((product) => {
+    const inventoryItem = inventoryByProduct.get(product.id);
+    return !inventoryItem || !verifiedInventoryIds.has(inventoryItem.id);
+  }).length;
+  const productsReadyToPublish = products.filter((product) => {
+    const inventoryItem = inventoryByProduct.get(product.id);
+    return product.status !== "archived" && isProductReadyForPublication({
+      hasImage: productsWithImages.has(product.id),
+      categoryVisible: categoryIds.has(product.categoryId),
+      priceTnd: Number(product.priceTnd),
+      stockVerified: Boolean(inventoryItem && verifiedInventoryIds.has(inventoryItem.id)),
+      quantity: Number(inventoryItem?.quantity ?? 0),
+      reservedQty: Number(inventoryItem?.reservedQty ?? 0),
+      source: product.source === "marketplace" ? "marketplace" : "marcha_direct",
+      supplierApproved: approvedSupplierIds.has(product.supplierId),
+    });
+  }).length;
+  const productsUnavailableForPurchase = products.filter((product) => {
+    const inventoryItem = inventoryByProduct.get(product.id);
+    return !inventoryItem || Number(inventoryItem.quantity) - Number(inventoryItem.reservedQty) <= 0;
+  }).length;
+  response.json({
+    totalProducts: products.length,
+    publishedProducts: products.filter((product) => product.status === "published").length,
+    draftProducts: products.filter((product) => product.status === "draft").length,
+    pendingProducts: products.filter((product) => product.status === "pending").length,
+    archivedProducts: products.filter((product) => product.status === "archived").length,
+    productsWithoutImages,
+    productsWithoutVerifiedStock,
+    productsReadyToPublish,
+    productsUnavailableForPurchase,
+  });
+});
+
 router.get("/products", async (request, response) => {
   const query = z.object({
     search: z.string().trim().max(120).optional(),
@@ -314,10 +403,16 @@ router.get("/products", async (request, response) => {
   } else if (query.sortBy === "name") {
     products.sort((left, right) => left.name.localeCompare(right.name) * (query.sortDirection === "asc" ? 1 : -1));
   }
+  const verifiedInventoryIds = await loadVerifiedStockIds(
+    products.map((product) => product.inventory?.id).filter((id): id is string => Boolean(id)),
+  );
   const total = products.length;
   const start = (query.page - 1) * query.pageSize;
   response.json({
-    products: products.slice(start, start + query.pageSize).map(mapProduct),
+    products: products.slice(start, start + query.pageSize).map((product) => ({
+      ...mapProduct(product),
+      stockVerified: Boolean(product.inventory && verifiedInventoryIds.has(product.inventory.id)),
+    })),
     pagination: { page: query.page, pageSize: query.pageSize, total, pages: Math.ceil(total / query.pageSize) },
   });
 });
@@ -569,10 +664,11 @@ router.patch("/products/:id", async (request, response) => {
     quantity: input.quantity, lowStockAt: input.lowStockAt, updatedAt: now,
   }).eq("id", inventory.id);
   throwDatabaseError(updateInventoryError, "Could not update product inventory");
-  if (quantityDelta !== 0) {
+  if (quantityDelta !== 0 || input.status === "published") {
     const { error } = await supabase.from("InventoryMovement").insert({
       id: randomUUID(), inventoryId: inventory.id, type: "adjustment", quantityDelta,
-      reservedDelta: 0, note: "Product form stock update",
+      reservedDelta: 0,
+      note: quantityDelta === 0 ? "Stock verified during product publication." : "Product form stock update",
     });
     throwDatabaseError(error, "Could not record inventory movement");
   }
@@ -599,34 +695,248 @@ router.delete("/products/:id", async (request, response) => {
   response.status(204).end();
 });
 
+router.post("/products/images/by-sku", productImageUpload, async (request, response) => {
+  const file = request.file;
+  if (!file) throw new HttpError(400, "PRODUCT_IMAGE_REQUIRED", "Sélectionnez une image produit.");
+  const sku = path.parse(path.basename(file.originalname)).name.trim();
+  if (!sku) throw new HttpError(400, "IMAGE_SKU_REQUIRED", "Nommez chaque image avec le SKU ou code-barres du produit.");
+
+  const { data: product, error: productError } = await supabase.from("Product")
+    .select("id,name,sku").eq("sku", sku).maybeSingle();
+  throwDatabaseError(productError, "Could not find product for image SKU");
+  if (!product) throw new HttpError(404, "PRODUCT_SKU_NOT_FOUND", `Aucun produit ne correspond au SKU ${sku}.`);
+
+  const { data: existingImages, error: imagesError } = await supabase.from("ProductImage")
+    .select("id,sortOrder").eq("productId", product.id).order("sortOrder", { ascending: true });
+  throwDatabaseError(imagesError, "Could not load product images");
+  if ((existingImages ?? []).length >= 8) {
+    throw new HttpError(409, "PRODUCT_IMAGE_LIMIT", "Ce produit possède déjà le maximum de 8 images.");
+  }
+
+  let converted: Buffer;
+  try {
+    const image = sharp(file.buffer, { limitInputPixels: 40000000, failOn: "error" });
+    const metadata = await image.metadata();
+    if (!metadata.format || !["jpeg", "png", "webp"].includes(metadata.format)) {
+      throw new HttpError(400, "INVALID_IMAGE_CONTENT", "Le fichier ne contient pas une image JPG, PNG ou WebP valide.");
+    }
+    converted = await image.rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 86 }).toBuffer();
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, "INVALID_IMAGE_CONTENT", "L’image n’a pas pu être décodée.");
+  }
+
+  const storage = supabase.storage.from(imageBucket);
+  const objectPath = `products/${product.id}/${randomUUID()}.webp`;
+  const { error: uploadError } = await storage.upload(objectPath, converted, {
+    cacheControl: "31536000",
+    contentType: "image/webp",
+    upsert: false,
+  });
+  throwDatabaseError(uploadError, "Could not upload product image to Supabase Storage");
+  const publicUrl = storage.getPublicUrl(objectPath).data.publicUrl;
+  let imageResponse: Response;
+  try {
+    imageResponse = await fetch(publicUrl, { method: "HEAD", signal: AbortSignal.timeout(15000) });
+  } catch {
+    const { error: cleanupError } = await storage.remove([objectPath]);
+    if (cleanupError) console.error("Could not remove unreachable product image:", cleanupError.message);
+    throw new HttpError(502, "PRODUCT_IMAGE_UNAVAILABLE", "Le stockage public n’a pas confirmé le chargement de l’image.");
+  }
+  if (!imageResponse.ok) {
+    const { error: cleanupError } = await storage.remove([objectPath]);
+    if (cleanupError) console.error("Could not remove unverified product image:", cleanupError.message);
+    throw new HttpError(502, "PRODUCT_IMAGE_UNAVAILABLE", "L’image envoyée ne peut pas être vérifiée dans le stockage public.");
+  }
+
+  const { error: insertError } = await supabase.from("ProductImage").insert({
+    id: randomUUID(),
+    productId: product.id,
+    url: publicUrl,
+    altText: product.name,
+    sortOrder: existingImages?.length ?? 0,
+  });
+  if (insertError) {
+    const { error: cleanupError } = await storage.remove([objectPath]);
+    if (cleanupError) console.error("Could not remove image after database insert failure:", cleanupError.message);
+    throwDatabaseError(insertError, "Could not link product image");
+  }
+
+  response.status(201).json({ image: { productId: product.id, sku, url: publicUrl } });
+});
+
 router.post("/products/bulk", async (request, response) => {
   const input = z.object({
-    ids: z.array(z.string().min(1)).min(1).max(100),
-    status: z.enum(["draft", "pending", "published", "archived"]),
+    ids: z.array(z.string().min(1)).min(1).max(100).refine((ids) => new Set(ids).size === ids.length),
+    status: z.enum(["draft", "pending", "published", "archived"]).optional(),
+    categoryId: z.string().min(1).optional(),
+    priceTnd: z.coerce.number().finite().min(0.001).max(10000000).optional(),
+  }).refine((value) => value.status !== undefined || value.categoryId !== undefined || value.priceTnd !== undefined, {
+    message: "Choose a bulk update.",
   }).parse(request.body);
-  if (input.status === "published") {
-    const { data, error } = await supabase.from("Product")
-      .select("id,source,images:ProductImage(id),supplier:Supplier(status)").in("id", input.ids);
-    throwDatabaseError(error, "Could not validate selected products");
-    const products = (data ?? []) as unknown as {
-      id: string; source: string;
-      images: { id: string }[] | null;
-      supplier: { status: string } | null;
-    }[];
-    if (products.length !== new Set(input.ids).size) {
-      throw new HttpError(404, "PRODUCT_NOT_FOUND", "One or more selected products do not exist.");
-    }
-    if (products.some((product) =>
-      !product.images?.length || (product.source === "marketplace" && product.supplier?.status !== "approved"),
-    )) {
-      throw new HttpError(409, "PRODUCT_NOT_READY", "Every product needs an image and marketplace products need an approved supplier before publishing.");
+  const { data, error: productError } = await supabase.from("Product")
+    .select("id,source,categoryId,priceTnd,supplierId,images:ProductImage(id),supplier:Supplier(status),inventory:Inventory(id,quantity,reservedQty),category:Category(isVisible)")
+    .in("id", input.ids);
+  throwDatabaseError(productError, "Could not load selected products");
+  const products = (data ?? []) as unknown as {
+    id: string;
+    source: string;
+    categoryId: string;
+    priceTnd: number;
+    supplierId: string | null;
+    images: { id: string }[] | null;
+    supplier: { status: string } | null;
+    inventory: { id: string; quantity: number; reservedQty: number } | null;
+    category: { isVisible: boolean } | null;
+  }[];
+  if (products.length !== input.ids.length) {
+    throw new HttpError(404, "PRODUCT_NOT_FOUND", "One or more selected products do not exist.");
+  }
+  if (input.categoryId) {
+    const { data: category, error: categoryError } = await supabase.from("Category")
+      .select("id,isVisible").eq("id", input.categoryId).maybeSingle();
+    throwDatabaseError(categoryError, "Could not validate bulk product category");
+    if (!category) throw new HttpError(400, "INVALID_CATEGORY", "Select an existing product category.");
+    if (!category.isVisible) throw new HttpError(409, "CATEGORY_NOT_VISIBLE", "Move products to a visible category.");
+  }
+  if (input.priceTnd !== undefined || input.categoryId) {
+    for (const product of products) {
+      await validateProductPromotionPrice(
+        product.id,
+        input.categoryId ?? product.categoryId,
+        input.priceTnd ?? Number(product.priceTnd),
+      );
     }
   }
-  const { data, error } = await supabase.from("Product").update({
-    status: input.status, updatedAt: new Date().toISOString(),
-  }).in("id", input.ids).select("id");
+  if (input.status === "published") {
+    const inventoryIds = products.map((product) => product.inventory?.id).filter((id): id is string => Boolean(id));
+    const verifiedInventoryIds = await loadVerifiedStockIds(inventoryIds);
+    if (products.some((product) => isProductReadyForPublication({
+      hasImage: Boolean(product.images?.length),
+      categoryVisible: input.categoryId ? true : product.category?.isVisible === true,
+      priceTnd: Number(input.priceTnd ?? product.priceTnd),
+      stockVerified: Boolean(product.inventory && verifiedInventoryIds.has(product.inventory.id)),
+      quantity: Number(product.inventory?.quantity ?? 0),
+      reservedQty: Number(product.inventory?.reservedQty ?? 0),
+      source: product.source === "marketplace" ? "marketplace" : "marcha_direct",
+      supplierApproved: product.supplier?.status === "approved",
+    }))) {
+      throw new HttpError(
+        409,
+        "PRODUCT_NOT_READY",
+        "Every selected product needs an image, verified positive stock, a valid price, and an approved supplier when applicable.",
+      );
+    }
+  }
+  const changes = {
+    ...(input.status === undefined ? {} : { status: input.status }),
+    ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }),
+    ...(input.priceTnd === undefined ? {} : { priceTnd: input.priceTnd }),
+    updatedAt: new Date().toISOString(),
+  };
+  const { data: updated, error } = await supabase.from("Product").update(changes).in("id", input.ids).select("id");
   throwDatabaseError(error, "Could not update product statuses");
-  response.json({ updated: data?.length ?? 0 });
+  response.json({ updated: updated?.length ?? 0 });
+});
+
+router.patch("/products/bulk-stock", async (request, response) => {
+  const input = z.object({
+    updates: z.array(z.object({
+      id: z.string().min(1),
+      quantity: z.coerce.number().finite().min(0).max(100000000),
+    })).min(1).max(100).refine((updates) => new Set(updates.map((item) => item.id)).size === updates.length),
+  }).parse(request.body);
+  const ids = input.updates.map((update) => update.id);
+  const { data, error } = await supabase.from("Inventory")
+    .select("id,productId,quantity,reservedQty,product:Product(id,status)")
+    .in("productId", ids);
+  throwDatabaseError(error, "Could not load selected inventory");
+  const inventoryRows = (data ?? []) as unknown as {
+    id: string;
+    productId: string;
+    quantity: number;
+    reservedQty: number;
+    product: { id: string; status: string } | null;
+  }[];
+  const inventoryByProduct = new Map(inventoryRows.map((item) => [item.productId, item]));
+  if (inventoryByProduct.size !== ids.length) {
+    throw new HttpError(404, "INVENTORY_NOT_FOUND", "Inventory for one or more selected products was not found.");
+  }
+  for (const update of input.updates) {
+    const inventory = inventoryByProduct.get(update.id)!;
+    if (update.quantity < Number(inventory.reservedQty)) {
+      throw new HttpError(409, "STOCK_RESERVED", "A stock quantity cannot be lower than its reserved quantity.");
+    }
+  }
+
+  const updated: string[] = [];
+  const failed: { id: string; message: string }[] = [];
+  for (const update of input.updates) {
+    const inventory = inventoryByProduct.get(update.id)!;
+    const now = new Date().toISOString();
+    const quantityDelta = update.quantity - Number(inventory.quantity);
+    const { error: updateError } = await supabase.from("Inventory").update({
+      quantity: update.quantity,
+      updatedAt: now,
+    }).eq("id", inventory.id);
+    if (updateError) {
+      console.error(JSON.stringify({
+        event: "inventory.bulk_update_failed",
+        productId: update.id,
+        stage: "inventory_update",
+        message: updateError.message,
+      }));
+      failed.push({ id: update.id, message: "Stock non enregistré; consultez les logs serveur." });
+      continue;
+    }
+    const { error: movementError } = await supabase.from("InventoryMovement").insert({
+      id: randomUUID(),
+      inventoryId: inventory.id,
+      type: "adjustment",
+      quantityDelta,
+      reservedDelta: 0,
+      note: "Stock physique confirmé par administrateur via mise à jour en lot.",
+    });
+    if (movementError) {
+      const { error: rollbackError } = await supabase.from("Inventory").update({
+        quantity: inventory.quantity,
+        updatedAt: new Date().toISOString(),
+      }).eq("id", inventory.id);
+      console.error(JSON.stringify({
+        event: "inventory.bulk_update_failed",
+        productId: update.id,
+        stage: "movement_insert",
+        message: movementError.message,
+        rollbackError: rollbackError?.message,
+      }));
+      if (rollbackError) {
+        failed.push({ id: update.id, message: "Échec du journal et du retour arrière; vérifiez immédiatement ce stock." });
+      } else {
+        failed.push({ id: update.id, message: "Stock annulé car son journal de vérification a échoué." });
+      }
+      continue;
+    }
+
+    if (update.quantity <= Number(inventory.reservedQty) && inventory.product?.status === "published") {
+      const { error: statusError } = await supabase.from("Product").update({
+        status: "draft",
+        updatedAt: new Date().toISOString(),
+      }).eq("id", update.id);
+      if (statusError) {
+        console.error(JSON.stringify({
+          event: "inventory.bulk_unpublish_failed",
+          productId: update.id,
+          message: statusError.message,
+        }));
+        failed.push({ id: update.id, message: "Stock enregistré, mais la fiche doit être dépubliée manuellement." });
+        continue;
+      }
+    }
+    updated.push(update.id);
+  }
+
+  response.status(failed.length ? 207 : 200).json({ updated, failed });
 });
 
 router.post("/uploads", upload.array("images", 8), async (request, response) => {
@@ -777,26 +1087,46 @@ router.patch("/inventory/:productId", async (request, response) => {
     note: z.string().trim().max(500).optional(),
   }).parse(request.body);
   const { data: inventory, error: inventoryError } = await supabase.from("Inventory")
-    .select("*, product:Product(id,name,unit)").eq("productId", productId).maybeSingle();
+    .select("*, product:Product(id,name,unit,status)").eq("productId", productId).maybeSingle();
   throwDatabaseError(inventoryError, "Could not load inventory");
   if (!inventory) throw new HttpError(404, "INVENTORY_NOT_FOUND", "Inventory for this product was not found.");
   if (input.quantity < Number(inventory.reservedQty)) {
     throw new HttpError(409, "STOCK_RESERVED", "Available stock cannot be reduced below quantities reserved for orders.");
   }
   const quantityDelta = input.quantity - Number(inventory.quantity);
+  const now = new Date().toISOString();
   const { data: updated, error: updateError } = await supabase.from("Inventory").update({
     quantity: input.quantity,
     ...(input.lowStockAt === undefined ? {} : { lowStockAt: input.lowStockAt }),
-    updatedAt: new Date().toISOString(),
-  }).eq("id", inventory.id).select("*, product:Product(id,name,unit)").single();
+    updatedAt: now,
+  }).eq("id", inventory.id).select("*, product:Product(id,name,unit,status)").single();
   throwDatabaseError(updateError, "Could not update inventory");
   if (!updated) throw new Error("Could not update inventory: no inventory was returned.");
-  if (quantityDelta !== 0) {
-    const { error } = await supabase.from("InventoryMovement").insert({
-      id: randomUUID(), inventoryId: inventory.id, type: "adjustment", quantityDelta,
-      reservedDelta: 0, note: input.note || "Inventory adjustment",
-    });
-    throwDatabaseError(error, "Could not record inventory movement");
+  const { error: movementError } = await supabase.from("InventoryMovement").insert({
+    id: randomUUID(),
+    inventoryId: inventory.id,
+    type: "adjustment",
+    quantityDelta,
+    reservedDelta: 0,
+    note: input.note || "Stock quantity confirmed by administrator.",
+  });
+  if (movementError) {
+    const { error: rollbackError } = await supabase.from("Inventory").update({
+      quantity: inventory.quantity,
+      lowStockAt: inventory.lowStockAt,
+      updatedAt: new Date().toISOString(),
+    }).eq("id", inventory.id);
+    if (rollbackError) {
+      throw new Error(`Could not record stock verification (${movementError.message}) or restore inventory (${rollbackError.message}).`);
+    }
+    throw new Error(`Stock update rolled back because verification history could not be saved: ${movementError.message}`);
+  }
+  if (input.quantity <= Number(updated.reservedQty) && updated.product?.status === "published") {
+    const { error: productStatusError } = await supabase.from("Product").update({
+      status: "draft",
+      updatedAt: new Date().toISOString(),
+    }).eq("id", productId);
+    throwDatabaseError(productStatusError, "Could not hide product with no available stock");
   }
   response.json({
     inventory: {

@@ -47,6 +47,18 @@ type AdminProduct = {
   isFeatured: boolean;
   images: { id: string; url: string; altText: string | null; sortOrder: number }[];
   inventory: { quantity: number; reservedQty: number; availableQuantity: number; lowStockAt: number } | null;
+  stockVerified: boolean;
+};
+type ProductCompletion = {
+  totalProducts: number;
+  publishedProducts: number;
+  draftProducts: number;
+  pendingProducts: number;
+  archivedProducts: number;
+  productsWithoutImages: number;
+  productsWithoutVerifiedStock: number;
+  productsReadyToPublish: number;
+  productsUnavailableForPurchase: number;
 };
 type Dashboard = {
   metrics: {
@@ -76,7 +88,7 @@ type ProductDraft = {
   origin: string;
   source: AdminProduct["source"];
   supplierId: string;
-  status: AdminProduct["status"] | "out_of_stock";
+  status: AdminProduct["status"];
   isFeatured: boolean;
   images: DraftImage[];
 };
@@ -125,6 +137,23 @@ function messageOf(error: unknown) {
   return error instanceof Error ? error.message : "La requête a échoué.";
 }
 
+function productStatusLabel(product: AdminProduct) {
+  if (product.status === "archived") return "Archivé";
+  if (product.status === "pending") return "En attente";
+  if (product.status === "published" && (product.inventory?.availableQuantity ?? 0) <= 0) return "Rupture de stock";
+  if (product.status === "published") return "Publié";
+  return "Brouillon";
+}
+
+function productReadinessLabels(product: AdminProduct) {
+  const labels: string[] = [];
+  if (product.images.length === 0) labels.push("Image manquante");
+  if (!product.stockVerified) labels.push("Stock à vérifier");
+  if ((product.inventory?.availableQuantity ?? 0) <= 0) labels.push("Indisponible");
+  if (labels.length === 0) labels.push("Prêt à publier");
+  return labels;
+}
+
 export default function AdminDashboard() {
   const [user, setUser] = useState<AdminUser | null>(null);
   const [section, setSection] = useState<AdminSection>("dashboard");
@@ -138,6 +167,13 @@ export default function AdminDashboard() {
   const [productPages, setProductPages] = useState(1);
   const [productSort, setProductSort] = useState("updatedAt-desc");
   const [products, setProducts] = useState<AdminProduct[]>([]);
+  const [productCompletion, setProductCompletion] = useState<ProductCompletion | null>(null);
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
+  const [bulkStatus, setBulkStatus] = useState<AdminProduct["status"]>("draft");
+  const [bulkCategoryId, setBulkCategoryId] = useState("");
+  const [bulkPriceTnd, setBulkPriceTnd] = useState("");
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [categories, setCategories] = useState<Category[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
@@ -151,6 +187,10 @@ export default function AdminDashboard() {
   const [saving, setSaving] = useState(false);
   const [productCsv, setProductCsv] = useState<File | null>(null);
   const [importingCsv, setImportingCsv] = useState(false);
+  const [imageFiles, setImageFiles] = useState<File[]>([]);
+  const [confirmImageRights, setConfirmImageRights] = useState(false);
+  const [importingImages, setImportingImages] = useState(false);
+  const [imageImportProgress, setImageImportProgress] = useState("");
   const loadSection = useCallback(async (target: AdminSection) => {
     setSection(target);
     setError("");
@@ -170,13 +210,17 @@ export default function AdminDashboard() {
         });
         if (productSearch.trim()) params.set("search", productSearch.trim());
         if (productStatus) params.set("status", productStatus);
-        const [result, categoryResult, supplierResult] = await Promise.all([
+        const [result, categoryResult, supplierResult, completion] = await Promise.all([
           apiRequest<{ products: AdminProduct[]; pagination: { pages: number } }>(`/api/admin/products?${params}`),
           apiRequest<{ categories: Category[] }>("/api/admin/categories"),
           apiRequest<{ suppliers: Supplier[] }>("/api/admin/suppliers?status=approved"),
+          apiRequest<ProductCompletion>("/api/admin/products/completion"),
         ]);
         setProducts(result.products);
         setProductPages(result.pagination.pages);
+        setProductCompletion(completion);
+        setSelectedProductIds([]);
+        setStockDrafts({});
         setCategories(categoryResult.categories);
         setSuppliers(supplierResult.suppliers);
       } else if (target === "categories") {
@@ -285,14 +329,14 @@ export default function AdminDashboard() {
     try {
       const newImages = draft.images.filter((image) => image.file);
       let uploaded: { url: string }[] = [];
-      if (newImages.length) {
+      for (const image of newImages) {
         const body = new FormData();
-        newImages.forEach((image) => body.append("images", image.file as File));
+        body.append("images", image.file as File);
         const result = await apiRequest<{ images: { url: string }[] }>("/api/admin/uploads", {
           method: "POST",
           body,
         });
-        uploaded = result.images;
+        uploaded.push(...result.images);
       }
       let uploadIndex = 0;
       const imageUrls = draft.images.map((image) => image.file ? uploaded[uploadIndex++].url : image.url as string);
@@ -303,13 +347,13 @@ export default function AdminDashboard() {
         categoryId: draft.categoryId,
         priceTnd: Number(draft.priceTnd),
         unit: draft.unit,
-        quantity: draft.status === "out_of_stock" ? 0 : Number(draft.quantity),
+        quantity: Number(draft.quantity),
         lowStockAt: Number(draft.lowStockAt),
         minOrderQty: Number(draft.minOrderQty),
         origin: draft.origin,
         source: draft.source,
         supplierId: draft.source === "marketplace" ? draft.supplierId : null,
-        status: draft.status === "out_of_stock" ? "published" : draft.status,
+        status: draft.status,
         isFeatured: draft.isFeatured,
         imageUrls,
       };
@@ -359,6 +403,123 @@ export default function AdminDashboard() {
     }
   };
 
+  const applyBulkProductChanges = async (changes: {
+    status?: AdminProduct["status"];
+    categoryId?: string;
+    priceTnd?: number;
+  }) => {
+    if (selectedProductIds.length === 0) {
+      setError("Sélectionnez au moins un produit.");
+      return;
+    }
+    setBulkBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{ updated: number }>("/api/admin/products/bulk", {
+        method: "POST",
+        body: JSON.stringify({ ids: selectedProductIds, ...changes }),
+      });
+      await loadSection("products");
+      setNotice(`${result.updated} produit(s) mis à jour.`);
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const saveSelectedStock = async () => {
+    if (selectedProductIds.length === 0) {
+      setError("Sélectionnez au moins un produit.");
+      return;
+    }
+    const productsById = new Map(products.map((product) => [product.id, product]));
+    const updates = selectedProductIds.map((id) => {
+      const value = stockDrafts[id] ?? String(productsById.get(id)?.inventory?.quantity ?? "");
+      return { id, value, quantity: Number(value) };
+    });
+    if (updates.some((update) => update.value.trim() === "" || !Number.isFinite(update.quantity) || update.quantity < 0)) {
+      setError("Saisissez une quantité réelle et valide pour chaque produit sélectionné.");
+      return;
+    }
+    setBulkBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{ updated: string[]; failed: { id: string; message: string }[] }>(
+        "/api/admin/products/bulk-stock",
+        { method: "PATCH", body: JSON.stringify({ updates: updates.map(({ id, quantity }) => ({ id, quantity })) }) },
+      );
+      await loadSection("products");
+      setNotice(`${result.updated.length} stock(s) enregistré(s) et journalisé(s).`);
+      if (result.failed.length) {
+        setError(`${result.failed.length} stock(s) ont échoué : ${result.failed.slice(0, 3).map((item) => item.message).join(" ")}`);
+      }
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const importProductImages = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (imageFiles.length === 0) {
+      setError("Sélectionnez les photos à importer.");
+      return;
+    }
+    if (!confirmImageRights) {
+      setError("Confirmez que MARCHÉO est autorisé à utiliser ces photos.");
+      return;
+    }
+    const form = event.currentTarget;
+    setImportingImages(true);
+    setError("");
+    setNotice("");
+    setImageImportProgress("");
+    let uploaded = 0;
+    const failures: string[] = [];
+    try {
+      for (let index = 0; index < imageFiles.length; index += 1) {
+        const file = imageFiles[index];
+        const body = new FormData();
+        body.append("image", file);
+        setImageImportProgress(`${index + 1} / ${imageFiles.length} · ${file.name}`);
+        try {
+          await apiRequest("/api/admin/products/images/by-sku", { method: "POST", body });
+          uploaded += 1;
+        } catch (requestError) {
+          failures.push(`${file.name}: ${messageOf(requestError)}`);
+        }
+      }
+      form.reset();
+      setImageFiles([]);
+      setConfirmImageRights(false);
+      await loadSection("products");
+      setNotice(`${uploaded} photo(s) téléversée(s) et associée(s) à leur produit.`);
+      if (failures.length) setError(`${failures.length} photo(s) non importée(s) : ${failures.slice(0, 3).join(" · ")}`);
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setImportingImages(false);
+      setImageImportProgress("");
+    }
+  };
+
+  const toggleProductSelection = (id: string, selected: boolean) => {
+    setSelectedProductIds((current) => selected
+      ? current.includes(id) ? current : [...current, id]
+      : current.filter((productId) => productId !== id));
+  };
+
+  const toggleVisibleProducts = (selected: boolean) => {
+    const visibleIds = products.map((product) => product.id);
+    setSelectedProductIds((current) => selected
+      ? [...new Set([...current, ...visibleIds])]
+      : current.filter((id) => !visibleIds.includes(id)));
+  };
+
   const editProduct = (product: AdminProduct) => setDraft({
     id: product.id,
     name: product.name,
@@ -374,7 +535,7 @@ export default function AdminDashboard() {
     source: product.source,
     supplierId: product.supplierId ?? "",
     status: product.status === "published" && (product.inventory?.availableQuantity ?? 0) <= 0
-      ? "out_of_stock"
+      ? "draft"
       : product.status,
     isFeatured: product.isFeatured,
     images: product.images.map((image) => ({ key: image.id, url: image.url, preview: image.url })),
@@ -399,10 +560,10 @@ export default function AdminDashboard() {
       return;
     }
     const invalid = incoming.find((file) =>
-      !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024,
+      !["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 3 * 1024 * 1024,
     );
     if (invalid) {
-      setError("Utilisez des images JPG, PNG ou WebP de 8 Mo maximum.");
+      setError("Utilisez des images JPG, PNG ou WebP de 3 Mo maximum (limite Vercel).");
       return;
     }
     setError("");
@@ -577,16 +738,54 @@ export default function AdminDashboard() {
           <>
             {section === "dashboard" && dashboard && <DashboardView data={dashboard} />}
             {section === "products" && <section className="admin-panel">
-              <div className="admin-panel-heading"><div><h2>Catalogue produits</h2><p>Les fiches en brouillon ne sont pas visibles sur le site.</p></div><button className="admin-primary" onClick={() => setDraft(blankDraft(categories[0]?.id))}><Plus size={16} /> Nouveau produit</button></div>
+              <div className="admin-panel-heading"><div><h2>Catalogue produits</h2><p>La publication exige une photo autorisée et un stock physique confirmé supérieur à zéro.</p></div><button className="admin-primary" onClick={() => setDraft(blankDraft(categories[0]?.id))}><Plus size={16} /> Nouveau produit</button></div>
+              {productCompletion && <div className="admin-completion-grid">
+                {[
+                  ["Total", productCompletion.totalProducts],
+                  ["Publiés", productCompletion.publishedProducts],
+                  ["Images manquantes", productCompletion.productsWithoutImages],
+                  ["Stocks à vérifier", productCompletion.productsWithoutVerifiedStock],
+                  ["Prêts à publier", productCompletion.productsReadyToPublish],
+                  ["Indisponibles", productCompletion.productsUnavailableForPurchase],
+                ].map(([label, value]) => <article key={String(label)}><span>{label}</span><strong>{value}</strong></article>)}
+              </div>}
+              <form className="admin-csv-import admin-image-import" onSubmit={importProductImages}>
+                <div><strong>Importer les photos par EAN / SKU</strong><p>Chaque fichier doit porter le code-barres exact comme nom, par exemple 6191466400023.jpg. Images JPEG, PNG ou WebP, 3 Mo maximum chacune; elles sont converties et vérifiées dans Supabase Storage.</p></div>
+                <label>Photos autorisées<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setImageFiles(Array.from(event.currentTarget.files ?? []))} /></label>
+                <label className="admin-rights-confirm"><input type="checkbox" checked={confirmImageRights} onChange={(event) => setConfirmImageRights(event.currentTarget.checked)} />Je confirme que MARCHÉO est autorisé à utiliser ces images.</label>
+                <button className="admin-secondary" type="submit" disabled={!imageFiles.length || !confirmImageRights || importingImages}><Upload size={15} />{importingImages ? "Importation…" : "Importer les photos"}</button>
+                {imageImportProgress && <small className="admin-import-progress">{imageImportProgress}</small>}
+              </form>
               <form className="admin-csv-import" onSubmit={importProductCsv}>
                 <div><strong>Importer un catalogue CSV</strong><p>Colonnes requises : product_name, category, price_tnd, unit, stock_quantity. Les nouvelles fiches restent en brouillon; le stock vide devient 0 vendable et doit être vérifié. Ajoutez une image et confirmez l’origine avant publication.</p></div>
                 <label>Fichier CSV<input type="file" accept=".csv,text/csv" onChange={(event) => setProductCsv(event.currentTarget.files?.[0] ?? null)} /></label>
                 <button className="admin-secondary" type="submit" disabled={!productCsv || importingCsv}><Upload size={15} />{importingCsv ? "Importation…" : "Importer le CSV"}</button>
               </form>
+              <div className="admin-bulk-toolbar">
+                <strong>{selectedProductIds.length} sélectionné(s)</strong>
+                <label>Statut<select value={bulkStatus} onChange={(event) => setBulkStatus(event.target.value as AdminProduct["status"])}><option value="draft">Brouillon</option><option value="pending">En attente</option><option value="published">Publier les produits prêts</option><option value="archived">Archiver</option></select></label>
+                <button className="admin-secondary" type="button" disabled={!selectedProductIds.length || bulkBusy} onClick={() => void applyBulkProductChanges({ status: bulkStatus })}>Appliquer le statut</button>
+                <label>Catégorie<select value={bulkCategoryId} onChange={(event) => setBulkCategoryId(event.target.value)}><option value="">Choisir</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+                <button className="admin-secondary" type="button" disabled={!selectedProductIds.length || !bulkCategoryId || bulkBusy} onClick={() => void applyBulkProductChanges({ categoryId: bulkCategoryId })}>Changer la catégorie</button>
+                <label>Prix commun (TND)<input type="number" min="0.001" step="0.001" value={bulkPriceTnd} onChange={(event) => setBulkPriceTnd(event.target.value)} /></label>
+                <button className="admin-secondary" type="button" disabled={!selectedProductIds.length || !bulkPriceTnd || bulkBusy} onClick={() => void applyBulkProductChanges({ priceTnd: Number(bulkPriceTnd) })}>Appliquer le prix</button>
+                <button className="admin-primary" type="button" disabled={!selectedProductIds.length || bulkBusy} onClick={() => void saveSelectedStock()}>Enregistrer les stocks sélectionnés</button>
+              </div>
               <div className="admin-toolbar"><label><Search size={16} /><input placeholder="Rechercher un produit" value={productSearch} onChange={(event) => { setProductSearch(event.target.value); setProductPage(1); }} onKeyDown={(event) => { if (event.key === "Enter") void loadSection("products"); }} /></label><select value={productStatus} onChange={(event) => { setProductStatus(event.target.value); setProductPage(1); }}><option value="">Tous les statuts</option><option value="draft">Brouillon</option><option value="pending">En attente</option><option value="published">Publié</option><option value="archived">Archivé</option></select><select value={productSort} onChange={(event) => setProductSort(event.target.value)} aria-label="Trier les produits"><option value="updatedAt-desc">Plus récents</option><option value="name-asc">Nom A–Z</option><option value="price-asc">Prix croissant</option><option value="price-desc">Prix décroissant</option></select></div>
-              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Produit</th><th>Référence</th><th>Catégorie</th><th>Prix</th><th>Stock</th><th>Statut</th><th>À la une</th><th>Actions</th></tr></thead><tbody>
-                {products.map((product) => <tr key={product.id}><td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<strong>{product.name}</strong></div></td><td>{product.sku || "—"}</td><td>{product.category.name}</td><td>{formatPrice(product.priceTnd)} / {product.unit}</td><td>{product.inventory?.availableQuantity ?? 0} {product.unit}</td><td><span className={`admin-status ${product.inventory?.availableQuantity === 0 && product.status === "published" ? "out_of_stock" : product.status}`}>{product.status === "published" && product.inventory?.availableQuantity === 0 ? "Rupture de stock" : product.status}</span></td><td>{product.isFeatured ? "Oui" : "Non"}</td><td><button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button><button className="admin-icon-danger" aria-label={`Supprimer ${product.name}`} onClick={() => void deleteProduct(product)}><Trash2 size={15} /></button></td></tr>)}
-                {!products.length && <tr><td colSpan={8}>Aucun produit trouvé.</td></tr>}
+              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th><input type="checkbox" checked={products.length > 0 && products.every((product) => selectedProductIds.includes(product.id))} onChange={(event) => toggleVisibleProducts(event.currentTarget.checked)} aria-label="Sélectionner les produits visibles" /></th><th>Produit</th><th>Référence</th><th>Catégorie</th><th>Prix</th><th>Stock physique</th><th>Statut</th><th>Contrôles</th><th>À la une</th><th>Actions</th></tr></thead><tbody>
+                {products.map((product) => <tr key={product.id}>
+                  <td><input type="checkbox" checked={selectedProductIds.includes(product.id)} onChange={(event) => toggleProductSelection(product.id, event.currentTarget.checked)} aria-label={`Sélectionner ${product.name}`} /></td>
+                  <td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<strong>{product.name}</strong></div></td>
+                  <td>{product.sku || "—"}</td>
+                  <td>{product.category.name}</td>
+                  <td>{formatPrice(product.priceTnd)} / {product.unit}</td>
+                  <td><input className="admin-stock-input" type="number" min={Number(product.inventory?.reservedQty ?? 0)} step="0.001" value={stockDrafts[product.id] ?? String(product.inventory?.quantity ?? 0)} onChange={(event) => setStockDrafts((current) => ({ ...current, [product.id]: event.target.value }))} aria-label={`Stock physique ${product.name}`} /> {product.unit}</td>
+                  <td><span className={`admin-status ${product.status === "published" && (product.inventory?.availableQuantity ?? 0) <= 0 ? "out_of_stock" : product.status}`}>{productStatusLabel(product)}</span></td>
+                  <td><div className="admin-product-checks">{productReadinessLabels(product).map((label) => <span className={label === "Prêt à publier" ? "ready" : "needs-review"} key={label}>{label}</span>)}</div></td>
+                  <td>{product.isFeatured ? "Oui" : "Non"}</td>
+                  <td><button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button><button className="admin-icon-danger" aria-label={`Archiver ou supprimer ${product.name}`} onClick={() => void deleteProduct(product)}><Trash2 size={15} /></button></td>
+                </tr>)}
+                {!products.length && <tr><td colSpan={10}>Aucun produit trouvé.</td></tr>}
               </tbody></table></div>
               <div className="admin-pagination"><span>Page {productPage} sur {Math.max(productPages, 1)}</span><button className="admin-secondary" disabled={productPage <= 1} onClick={() => setProductPage((current) => Math.max(current - 1, 1))}>Précédente</button><button className="admin-secondary" disabled={productPage >= productPages} onClick={() => setProductPage((current) => Math.min(current + 1, productPages))}>Suivante</button></div>
             </section>}
@@ -670,10 +869,10 @@ function ProductEditor({
             <label>Origine<input value={draft.origin} onChange={(event) => update("origin", event.target.value)} minLength={2} required /></label>
             <label>Source<select value={draft.source} onChange={(event) => update("source", event.target.value as ProductDraft["source"])}><option value="marcha_direct">MARCHÉO Direct</option><option value="marketplace">Marketplace</option></select></label>
             {draft.source === "marketplace" && <label>Fournisseur approuvé<select value={draft.supplierId} onChange={(event) => update("supplierId", event.target.value)} required><option value="">Sélectionner</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>}
-            <label>Publication / disponibilité<select value={draft.status} onChange={(event) => update("status", event.target.value as ProductDraft["status"])}>{["draft", "pending", "published", "out_of_stock", "archived"].map((status) => <option key={status} value={status}>{status === "out_of_stock" ? "Rupture de stock" : status}</option>)}</select></label>
+            <label>Publication / disponibilité<select value={draft.status} onChange={(event) => update("status", event.target.value as ProductDraft["status"])}>{["draft", "pending", "published", "archived"].map((status) => <option key={status} value={status}>{status === "draft" ? "Brouillon" : status === "pending" ? "En attente de vérification" : status === "published" ? "Publié" : "Archivé"}</option>)}</select></label>
             <label className="admin-checkbox-label"><input type="checkbox" checked={draft.isFeatured} onChange={(event) => update("isFeatured", event.target.checked)} /> Produit à la une</label>
           </div>
-          <div className="admin-image-upload"><label>Photos produit (JPG, PNG ou WebP · 8 Mo max · 8 images)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { onImages(event.target.files); event.currentTarget.value = ""; }} /></label><div className="admin-image-list">{draft.images.map((image, index) => <div className="admin-image-item" key={image.key}><img src={image.preview} alt={`Aperçu ${index + 1}`} /><span>{index + 1}</span><button type="button" onClick={() => onMoveImage(index, -1)} aria-label="Déplacer vers le début" disabled={index === 0}>↑</button><button type="button" onClick={() => onMoveImage(index, 1)} aria-label="Déplacer vers la fin" disabled={index === draft.images.length - 1}>↓</button><button type="button" onClick={() => onRemoveImage(index)} aria-label="Supprimer l’image"><Trash2 size={14} /></button></div>)}</div></div>
+          <div className="admin-image-upload"><label>Photos produit (JPG, PNG ou WebP · 3 Mo max par fichier · 8 images)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { onImages(event.target.files); event.currentTarget.value = ""; }} /></label><div className="admin-image-list">{draft.images.map((image, index) => <div className="admin-image-item" key={image.key}><img src={image.preview} alt={`Aperçu ${index + 1}`} /><span>{index + 1}</span><button type="button" onClick={() => onMoveImage(index, -1)} aria-label="Déplacer vers le début" disabled={index === 0}>↑</button><button type="button" onClick={() => onMoveImage(index, 1)} aria-label="Déplacer vers la fin" disabled={index === draft.images.length - 1}>↓</button><button type="button" onClick={() => onRemoveImage(index)} aria-label="Supprimer l’image"><Trash2 size={14} /></button></div>)}</div></div>
           <footer><button type="button" className="admin-secondary" onClick={onClose}>Annuler</button><button className="admin-primary" disabled={saving}>{saving ? "Enregistrement…" : "Enregistrer le produit"}</button></footer>
         </form>
       </section>
