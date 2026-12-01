@@ -32,6 +32,7 @@ export type ApiProduct = {
   id: string;
   name: string;
   slug: string;
+  sku: string | null;
   description: string;
   category: { id: string; name: string; slug: string };
   priceTnd: number;
@@ -40,7 +41,8 @@ export type ApiProduct = {
   promotion?: Product["promotion"];
   unit: Product["unit"];
   minOrderQty: number;
-  origin: string;
+  origin: string | null;
+  packageSize: string | null;
   source: Product["source"];
   supplier: Product["supplier"];
   isFeatured: boolean;

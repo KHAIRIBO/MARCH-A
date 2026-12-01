@@ -56,6 +56,24 @@ router.post("/orders", async (request, response) => {
       quantity: z.coerce.number().finite().positive().max(100000),
     })).min(1).max(50),
   }).parse(request.body);
+  const productIds = [...new Set(input.items.map((item) => item.productId))];
+  const { data: inventoryRows, error: inventoryError } = await supabase.from("Inventory")
+    .select("id,productId").in("productId", productIds);
+  if (inventoryError) throw new Error(`Could not verify order stock: ${inventoryError.message}`);
+  const inventoryByProduct = new Map((inventoryRows ?? []).map((inventory) => [inventory.productId as string, inventory.id as string]));
+  if (productIds.some((productId) => !inventoryByProduct.has(productId))) {
+    throw new HttpError(409, "STOCK_REQUIRES_VERIFICATION", "Stock must be recorded and verified before an order can be placed.");
+  }
+  const inventoryIds = productIds.map((productId) => inventoryByProduct.get(productId) as string);
+  const { data: stockMovements, error: movementError } = await supabase.from("InventoryMovement")
+    .select("inventoryId")
+    .in("inventoryId", inventoryIds)
+    .in("type", ["received", "adjustment"]);
+  if (movementError) throw new Error(`Could not verify order stock: ${movementError.message}`);
+  const verifiedInventoryIds = new Set((stockMovements ?? []).map((movement) => movement.inventoryId as string));
+  if (inventoryIds.some((inventoryId) => !verifiedInventoryIds.has(inventoryId))) {
+    throw new HttpError(409, "STOCK_REQUIRES_VERIFICATION", "Stock must be recorded and verified before an order can be placed.");
+  }
   const { data: order, error } = await supabase.rpc("create_customer_order", {
     p_user_id: request.userId,
     p_address_id: input.addressId,

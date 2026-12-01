@@ -11,6 +11,7 @@ export type Product = {
   id: string;
   name: string;
   slug: string;
+  sku: string | null;
   description: string;
   category: string;
   categoryId: string;
@@ -22,7 +23,8 @@ export type Product = {
   minOrderQty: number;
   image: string;
   images: { id: string; url: string; altText: string | null; sortOrder: number }[];
-  origin: string;
+  origin: string | null;
+  packageSize: string | null;
   source: "marcha_direct" | "marketplace";
   supplier: { id: string; name: string; status: string } | null;
   availableQuantity: number;
