@@ -41,7 +41,7 @@ function blankDraft(): Draft {
     discountValue: 10,
     startAt: localDateTime(),
     endAt: "",
-    isActive: false,
+    isActive: true,
     isFeatured: false,
     displayPosition: "homepage",
     productIds: [],
@@ -157,13 +157,21 @@ export default function AdminPromotionsPanel({
         productIds: [...new Set(draft.productIds)],
         categoryIds: [...new Set(draft.categoryIds)],
       };
-      await apiRequest(draft.id ? `/api/admin/promotions/${draft.id}` : "/api/admin/promotions", {
+      const { promotion: savedPromotion } = await apiRequest<{ promotion: Promotion }>(
+        draft.id ? `/api/admin/promotions/${draft.id}` : "/api/admin/promotions",
+        {
         method: draft.id ? "PATCH" : "POST",
         body: JSON.stringify(payload),
-      });
+        },
+      );
       setDraft(null);
       setBannerFile(null);
-      onNotice(draft.id ? "Promotion mise à jour." : "Promotion créée.");
+      const action = draft.id ? "Promotion mise à jour" : "Promotion créée";
+      onNotice(savedPromotion.status === "inactive"
+        ? `${action}, mais elle est inactive et ne s’affiche pas sur le site. Activez-la pour la publier.`
+        : savedPromotion.status === "scheduled"
+          ? `${action} et programmée. Elle apparaîtra à la date de début.`
+          : `${action} et visible sur le site.`);
       await load();
     } catch (error) {
       onError(error instanceof Error ? error.message : "La promotion n’a pas pu être enregistrée.");

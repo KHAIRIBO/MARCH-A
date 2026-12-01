@@ -14,7 +14,7 @@ Requirements: Node.js 20+ and npm.
 
 2. Copy `.env.example` to `.env`. Set `SUPABASE_ANON_KEY` to the project's public anon/publishable key and `SUPABASE_SECRET_KEY` to a server-only key. Never put the secret key in frontend variables or source control.
 
-3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies, atomic checkout functions, the public `marcheo-assets` Storage bucket, Supabase Auth identity mapping, and product promotions with server-calculated sale prices; they do not delete existing records.
+3. Apply the SQL files in `supabase/migrations/` through the Supabase SQL Editor, in filename order. They add RLS policies, atomic checkout functions, the public `marcheo-assets` Storage bucket, Supabase Auth identity mapping, and product promotions with server-calculated sale prices; they do not delete existing records. The nested-category promotion migration keeps parent-category discounts consistent at checkout.
 
 4. Seed only missing roles and marketplace categories:
 
@@ -26,7 +26,15 @@ Requirements: Node.js 20+ and npm.
    To grant admin privileges, register an account first, set `ADMIN_EMAIL` to its email in `.env`, then rerun the seed. The seed promotes only that account and does not create or alter its password.
    Existing accounts keep their profiles and roles; after applying the identity migration, their first successful legacy-password login links them to Supabase Auth.
 
-5. Start the website and API:
+5. Import the requested Tunisian category groups and their CC0 category photos without changing product, customer, or order records:
+
+   ```powershell
+   npm run db:seed:categories -- --apply
+   ```
+
+   The command is idempotent and preserves existing category IDs. Without `--apply`, it prints a dry-run report. Existing meat, fish, artisan, and other-product categories are retained as subcategories.
+
+6. Start the website and API:
 
    ```powershell
    npm run dev
@@ -43,11 +51,12 @@ npm run build
 
 The public catalogue is loaded from published Supabase product records. Add real products in the admin interface before expecting the storefront to show products. Admins can manage categories, product details and inventory, and schedule product- or category-targeted promotion campaigns. Only currently active campaigns are shown publicly. Product cards, details, and cart previews use the server's effective price; checkout independently recalculates the non-stacking discount in the `create_customer_order` PostgreSQL function while reserving stock atomically.
 
+`data/tunisia_products.csv` is a 102-item price-research staging file, not an imported or sellable catalogue. Prices were transcribed from Carrefour Tunisie listings on 2026-12-01; row-level SKUs and source links are in `data/tunisia_products_sources.csv`. Every stock quantity is intentionally blank because the retailer exposes availability status, not MARCHÉO's physical count. Import only after inventory is counted and licensed product images are available.
+
 Admin product, category, and promotion images are converted to WebP and stored in the public Supabase Storage bucket `marcheo-assets`. Only authorized admins can upload through the API. GPS tracking and online payment processing are not integrated.
 
 ## Vercel deployment
 
-The Vite storefront is built as a static site. `vercel.json` routes `/api/*` requests through `api/handler.ts`, which restores the original API path before forwarding to Express, and falls back to `index.html` for client-side routes such as `/admin`. Keep the Vercel project root at this repository, with the build command `npm run test:server
 The Vite storefront is built as a static site. `vercel.json` routes `/api/*` requests through `api/handler.ts`, which restores the original API path before forwarding to Express, and falls back to `index.html` for client-side routes such as `/admin`. Keep the Vercel project root at this repository, with the build command `npm run build` and output directory `dist`.
 
 Configure these variables for the Vercel deployment; `.env` on your computer is not uploaded automatically:

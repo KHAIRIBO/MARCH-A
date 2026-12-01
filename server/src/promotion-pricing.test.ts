@@ -71,3 +71,14 @@ test("does not apply discounts that would make a product free", () => {
   assert.equal(result.priceTnd, 10);
   assert.equal(result.promotion, null);
 });
+
+test("applies a parent-category promotion to products in its subcategories", () => {
+  const result = priceWithPromotion(
+    { ...product, categoryId: "subcategory-1", parentCategoryId: "category-1" },
+    [promotion({ productIds: [], categoryIds: ["category-1"] })],
+    now,
+  );
+
+  assert.equal(result.priceTnd, 90);
+  assert.equal(result.promotion?.id, "promotion-1");
+});

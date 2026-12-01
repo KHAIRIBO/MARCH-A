@@ -59,7 +59,7 @@ export function isPromotionInWindow(
 }
 
 export function priceWithPromotion(
-  product: { id: string; categoryId: string; priceTnd: number },
+  product: { id: string; categoryId: string; parentCategoryId?: string | null; priceTnd: number },
   promotions: readonly PromotionCandidate[],
   at = new Date(),
 ): ProductPrice {
@@ -72,7 +72,11 @@ export function priceWithPromotion(
   const eligible = promotions
     .filter((promotion) =>
       isPromotionInWindow(promotion, at) &&
-      (promotion.productIds.includes(product.id) || promotion.categoryIds.includes(product.categoryId)),
+      (
+        promotion.productIds.includes(product.id) ||
+        promotion.categoryIds.includes(product.categoryId) ||
+        Boolean(product.parentCategoryId && promotion.categoryIds.includes(product.parentCategoryId))
+      ),
     )
     .map((promotion) => {
       const value = Number(promotion.discountValue);

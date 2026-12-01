@@ -34,7 +34,7 @@ type ProductRow = {
   isFeatured: boolean;
   createdAt: string;
   updatedAt: string;
-  category: { id: string; name: string; slug: string } | null;
+  category: { id: string; name: string; slug: string; parentId: string | null } | null;
   supplier: { id: string; name: string; status: string } | null;
   inventory: { quantity: number; reservedQty: number } | null;
   images: { id: string; url: string; altText: string | null; sortOrder: number }[];
@@ -60,7 +60,10 @@ export function mapProduct(product: ProductRow, promotions: PromotionRecord[] = 
   const quantity = Number(product.inventory?.quantity ?? 0);
   const reserved = Number(product.inventory?.reservedQty ?? 0);
   const availableQuantity = Math.max(0, quantity - reserved);
-  const pricing = priceWithPromotion(product, promotions);
+  const pricing = priceWithPromotion({
+    ...product,
+    parentCategoryId: product.category?.parentId,
+  }, promotions);
   return {
     id: product.id,
     name: product.name,
@@ -96,13 +99,16 @@ router.get("/categories", async (_request, response) => {
   if (error) throw new Error(`Could not load categories: ${error.message}`);
   if (productError) throw new Error(`Could not count published products: ${productError.message}`);
   const counts = new Map<string, number>();
+  const categoriesById = new Map(((categories ?? []) as CategoryRow[]).map((category) => [category.id, category]));
   for (const product of products ?? []) {
     const supplier = Array.isArray(product.supplier) ? product.supplier[0] : product.supplier;
     if (product.source !== "marcha_direct" && supplier?.status !== "approved") continue;
     counts.set(product.categoryId, (counts.get(product.categoryId) ?? 0) + 1);
+    const parentId = categoriesById.get(product.categoryId)?.parentId;
+    if (parentId) counts.set(parentId, (counts.get(parentId) ?? 0) + 1);
   }
   response.json({
-    categories: ((categories ?? []) as CategoryRow[]).map((category) => ({
+    categories: ((categories ?? []) as CategoryRow[]).filter((category) => !category.parentId).map((category) => ({
       id: category.id,
       name: category.name,
       slug: category.slug,
@@ -122,7 +128,7 @@ router.get("/products", async (request, response) => {
   if (supplierError) throw new Error(`Could not load approved suppliers: ${supplierError.message}`);
   const supplierIds = (approvedSuppliers ?? []).map((supplier) => supplier.id as string);
   let requestQuery = supabase.from("Product")
-    .select("*, category:Category(id,name,slug), supplier:Supplier(id,name,status), inventory:Inventory(quantity,reservedQty), images:ProductImage(id,url,altText,sortOrder)")
+    .select("*, category:Category(id,name,slug,parentId), supplier:Supplier(id,name,status), inventory:Inventory(quantity,reservedQty), images:ProductImage(id,url,altText,sortOrder)")
     .eq("status", "published");
 
   if (supplierIds.length) {
@@ -137,7 +143,20 @@ router.get("/products", async (request, response) => {
     product.source === "marcha_direct" || product.supplier?.status === "approved",
   ).map((product) => ({ product, mapped: mapProduct(product, promotions) }));
   if (query.categoryId) products = products.filter(({ product }) => product.categoryId === query.categoryId);
-  if (query.categorySlug) products = products.filter(({ product }) => product.category?.slug === query.categorySlug);
+  if (query.categorySlug) {
+    const { data: selectedCategory, error: categoryError } = await supabase.from("Category")
+      .select("id").eq("slug", query.categorySlug).maybeSingle();
+    if (categoryError) throw new Error(`Could not load selected category: ${categoryError.message}`);
+    if (!selectedCategory) {
+      products = [];
+    } else {
+      const { data: children, error: childrenError } = await supabase.from("Category")
+        .select("id").eq("parentId", selectedCategory.id).eq("isVisible", true);
+      if (childrenError) throw new Error(`Could not load subcategories: ${childrenError.message}`);
+      const categoryIds = new Set([selectedCategory.id, ...(children ?? []).map((category) => category.id as string)]);
+      products = products.filter(({ product }) => categoryIds.has(product.categoryId));
+    }
+  }
   if (query.search) {
     const search = query.search.toLocaleLowerCase();
     products = products.filter(({ product }) =>
@@ -173,7 +192,7 @@ router.get("/products/:idOrSlug", async (request, response) => {
   const idOrSlug = z.string().min(1).max(160).parse(request.params.idOrSlug);
   const [{ data, error }, promotions] = await Promise.all([
     supabase.from("Product")
-      .select("*, category:Category(id,name,slug), supplier:Supplier(id,name,status), inventory:Inventory(quantity,reservedQty), images:ProductImage(id,url,altText,sortOrder)")
+      .select("*, category:Category(id,name,slug,parentId), supplier:Supplier(id,name,status), inventory:Inventory(quantity,reservedQty), images:ProductImage(id,url,altText,sortOrder)")
       .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
       .eq("status", "published")
       .limit(1)
