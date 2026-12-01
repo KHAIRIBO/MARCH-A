@@ -34,7 +34,15 @@ Requirements: Node.js 20+ and npm.
 
    The command is idempotent and preserves existing category IDs. Without `--apply`, it prints a dry-run report. Existing meat, fish, artisan, and other-product categories are retained as subcategories.
 
-6. Start the website and API:
+6. Import the researched Tunisian product list into Supabase as unpublished drafts:
+
+   ```powershell
+   npm run db:seed:products -- --apply
+   ```
+
+   The command runs a dry run unless `--apply` is passed. It matches products to source SKUs and existing top-level categories, skips already imported SKUs, and does not upload product images. Blank stock values are saved as zero sellable quantity with an explicit physical-count warning in the draft description. Add verified stock, product images, and origin details before publishing.
+
+7. Start the website and API:
 
    ```powershell
    npm run dev
@@ -51,7 +59,7 @@ npm run build
 
 The public catalogue is loaded from published Supabase product records. Add real products in the admin interface before expecting the storefront to show products. Admins can manage categories, product details and inventory, and schedule product- or category-targeted promotion campaigns. Only currently active campaigns are shown publicly. Product cards, details, and cart previews use the server's effective price; checkout independently recalculates the non-stacking discount in the `create_customer_order` PostgreSQL function while reserving stock atomically.
 
-`data/tunisia_products.csv` is a 102-item price-research staging file, not an imported or sellable catalogue. Prices were transcribed from Carrefour Tunisie listings on 2026-12-01; row-level SKUs and source links are in `data/tunisia_products_sources.csv`. Every stock quantity is intentionally blank because the retailer exposes availability status, not MARCHÉO's physical count. Import only after inventory is counted and licensed product images are available.
+`data/tunisia_products.csv` is the source for a 102-item draft catalogue. Prices were transcribed from Carrefour Tunisie listings on 2026-12-01; row-level SKUs and source links are in `data/tunisia_products_sources.csv`. Every stock quantity is intentionally blank because the retailer exposes availability status, not MARCHÉO's physical count. Imported products remain unpublished and are not orderable until stock, images, and origin are verified.
 
 Admin product, category, and promotion images are converted to WebP and stored in the public Supabase Storage bucket `marcheo-assets`. Only authorized admins can upload through the API. GPS tracking and online payment processing are not integrated.
 
