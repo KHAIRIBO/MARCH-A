@@ -33,17 +33,21 @@ type DeliveryZone = { id: string; name: string; city: string; feeTnd: number; is
 type AdminProduct = {
   id: string;
   name: string;
+  slug: string;
   sku: string | null;
   description: string;
   categoryId: string;
   category: { id: string; name: string };
   priceTnd: number;
+  purchasePriceTnd: number | null;
   unit: "kg" | "g" | "piece" | "litre" | "pack";
   minOrderQty: number;
   origin: string;
   source: "marcha_direct" | "marketplace";
   supplierId: string | null;
   status: "draft" | "pending" | "published" | "archived";
+  createdAt: string;
+  updatedAt: string;
   imageStatus: "missing" | "unverified" | "verified" | "needs_review";
   priceStatus: "unverified" | "verified" | "needs_review";
   categoryStatus: "unverified" | "verified" | "needs_review";
@@ -87,6 +91,7 @@ type Dashboard = {
   recentOrders: { id: string; orderNumber: string; status: string; totalTnd: number; customer: string; email: string }[];
 };
 type DraftImage = { key: string; url?: string; file?: File; preview: string };
+type StockImageResult = { id: number; thumbnailUrl: string; previewUrl: string; importUrl: string; photographer: string; pageUrl: string };
 type ProductDraft = {
   id?: string;
   name: string;
@@ -94,6 +99,7 @@ type ProductDraft = {
   sku: string;
   categoryId: string;
   priceTnd: string;
+  purchasePriceTnd: string;
   unit: AdminProduct["unit"];
   quantity: string;
   lowStockAt: string;
@@ -143,6 +149,7 @@ const blankDraft = (categoryId = ""): ProductDraft => ({
   sku: "",
   categoryId,
   priceTnd: "",
+  purchasePriceTnd: "",
   unit: "kg",
   quantity: "0",
   lowStockAt: "5",
@@ -226,6 +233,15 @@ export default function AdminDashboard() {
   const [confirmImageRights, setConfirmImageRights] = useState(false);
   const [importingImages, setImportingImages] = useState(false);
   const [imageImportProgress, setImageImportProgress] = useState("");
+  const [imageUrlInput, setImageUrlInput] = useState("");
+  const [fetchingImageUrl, setFetchingImageUrl] = useState(false);
+  const [imageSearchOpen, setImageSearchOpen] = useState(false);
+  const [imageSearchQuery, setImageSearchQuery] = useState("");
+  const [imageSearchResults, setImageSearchResults] = useState<StockImageResult[]>([]);
+  const [imageSearchBusy, setImageSearchBusy] = useState(false);
+  const [imageImportingId, setImageImportingId] = useState<number | null>(null);
+  const [similarProducts, setSimilarProducts] = useState<AdminProduct[]>([]);
+  const [verifyingDraftPrice, setVerifyingDraftPrice] = useState(false);
   const loadSection = useCallback(async (target: AdminSection) => {
     setSection(target);
     setError("");
@@ -321,6 +337,20 @@ export default function AdminDashboard() {
     if (user) void loadSection(section);
   }, [user, section, loadSection]);
 
+  useEffect(() => {
+    if (!draft || draft.name.trim().length < 3) {
+      setSimilarProducts([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      apiRequest<{ products: AdminProduct[] }>(`/api/admin/products?search=${encodeURIComponent(draft.name.trim())}&pageSize=5`, { signal: controller.signal })
+        .then((result) => setSimilarProducts(result.products.filter((product) => product.id !== draft.id)))
+        .catch(() => undefined);
+    }, 250);
+    return () => { controller.abort(); clearTimeout(timeout); };
+  }, [draft?.name, draft?.id]);
+
   const login = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setLoginBusy(true);
@@ -383,6 +413,7 @@ export default function AdminDashboard() {
         description: draft.description,
         categoryId: draft.categoryId,
         priceTnd: Number(draft.priceTnd),
+        purchasePriceTnd: draft.purchasePriceTnd.trim() ? Number(draft.purchasePriceTnd) : null,
         unit: draft.unit,
         quantity: Number(draft.quantity),
         lowStockAt: Number(draft.lowStockAt),
@@ -630,6 +661,7 @@ export default function AdminDashboard() {
     description: product.description,
     categoryId: product.categoryId,
     priceTnd: String(product.priceTnd),
+    purchasePriceTnd: product.purchasePriceTnd != null ? String(product.purchasePriceTnd) : "",
     unit: product.unit,
     quantity: String(product.inventory?.quantity ?? 0),
     lowStockAt: String(product.inventory?.lowStockAt ?? 5),
@@ -660,6 +692,122 @@ export default function AdminDashboard() {
     } catch (requestError) {
       setError(messageOf(requestError));
     }
+  };
+
+  const productToPayload = (product: AdminProduct, overrides: { priceTnd?: number; status?: AdminProduct["status"]; quantity?: number } = {}) => ({
+    name: product.name,
+    sku: product.sku,
+    description: product.description,
+    categoryId: product.categoryId,
+    priceTnd: overrides.priceTnd ?? product.priceTnd,
+    purchasePriceTnd: product.purchasePriceTnd,
+    unit: product.unit,
+    quantity: overrides.quantity ?? (product.inventory?.quantity ?? 0),
+    lowStockAt: product.inventory?.lowStockAt ?? 5,
+    minOrderQty: product.minOrderQty,
+    origin: product.origin,
+    source: product.source,
+    supplierId: product.source === "marketplace" ? product.supplierId : null,
+    status: overrides.status ?? product.status,
+    imageStatus: product.images.length ? product.imageStatus : "missing",
+    priceStatus: product.priceStatus,
+    categoryStatus: product.categoryStatus,
+    priceSourceName: product.priceSourceName,
+    priceSourceUrl: product.priceSourceUrl,
+    pricePackageSize: product.pricePackageSize,
+    imageSourceName: product.imageSourceName,
+    imageSourceUrl: product.imageSourceUrl,
+    imageUsageRights: product.imageUsageRights,
+    isFeatured: product.isFeatured,
+    imageUrls: product.images.map((image) => image.url),
+  });
+
+  const quickUpdateProduct = async (
+    product: AdminProduct,
+    overrides: { priceTnd?: number; status?: AdminProduct["status"]; quantity?: number },
+    successMessage: string,
+  ) => {
+    try {
+      await apiRequest(`/api/admin/products/${product.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(productToPayload(product, overrides)),
+      });
+      setNotice(successMessage);
+      await loadSection("products");
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    }
+  };
+
+  const togglePublishProduct = (product: AdminProduct) => {
+    const nextStatus = product.status === "published" ? "draft" : "published";
+    void quickUpdateProduct(
+      product,
+      { status: nextStatus },
+      nextStatus === "published" ? "Produit publié." : "Produit dépublié (remis en brouillon).",
+    );
+  };
+
+  const archiveProduct = (product: AdminProduct) => {
+    if (!window.confirm(`Archiver « ${product.name} » ? Il ne sera plus visible mais reste conservé.`)) return;
+    void quickUpdateProduct(product, { status: "archived" }, "Produit archivé.");
+  };
+
+  const quickChangePrice = (product: AdminProduct) => {
+    const input = window.prompt(`Nouveau prix (TND) pour « ${product.name} »`, String(product.priceTnd));
+    if (input === null) return;
+    const priceTnd = Number(input);
+    if (!Number.isFinite(priceTnd) || priceTnd <= 0) {
+      setError("Le prix doit être un nombre supérieur à zéro.");
+      return;
+    }
+    void quickUpdateProduct(product, { priceTnd }, "Prix mis à jour. Il repasse en attente de vérification.");
+  };
+
+  const saveQuickStock = (product: AdminProduct) => {
+    const value = stockDrafts[product.id];
+    if (value === undefined) return;
+    const quantity = Number(value);
+    if (!Number.isFinite(quantity) || quantity < 0) {
+      setError("Le stock doit être un nombre positif ou nul.");
+      return;
+    }
+    void quickUpdateProduct(product, { quantity }, "Stock physique enregistré et vérifié.");
+  };
+
+  const duplicateProduct = (product: AdminProduct) => {
+    setDraft({
+      name: `${product.name} (copie)`,
+      sku: product.sku ? `${product.sku}-copie` : "",
+      description: product.description,
+      categoryId: product.categoryId,
+      priceTnd: String(product.priceTnd),
+      purchasePriceTnd: product.purchasePriceTnd != null ? String(product.purchasePriceTnd) : "",
+      unit: product.unit,
+      quantity: "0",
+      lowStockAt: String(product.inventory?.lowStockAt ?? 5),
+      minOrderQty: String(product.minOrderQty),
+      origin: product.origin,
+      source: product.source,
+      supplierId: product.supplierId ?? "",
+      status: "draft",
+      imageStatus: product.images.length ? "unverified" : "missing",
+      priceStatus: "unverified",
+      categoryStatus: "unverified",
+      priceSourceName: product.priceSourceName ?? "",
+      priceSourceUrl: product.priceSourceUrl ?? "",
+      pricePackageSize: product.pricePackageSize ?? "",
+      imageSourceName: "",
+      imageSourceUrl: "",
+      imageUsageRights: "",
+      isFeatured: false,
+      images: product.images.map((image) => ({ key: crypto.randomUUID(), url: image.url, preview: image.url })),
+    });
+    setNotice("Produit dupliqué en brouillon — vérifiez le prix, la photo et la catégorie avant de publier.");
+  };
+
+  const viewProduct = (product: AdminProduct) => {
+    window.open(`/produits/${product.slug}`, "_blank", "noopener,noreferrer");
   };
 
   const addImages = (files: FileList | null) => {
@@ -706,6 +854,106 @@ export default function AdminDashboard() {
       imageSourceUrl: "",
       imageUsageRights: "",
     });
+  };
+
+  const verifyDraftPrice = async () => {
+    if (!draft?.id || !draft.sku.trim()) return;
+    setVerifyingDraftPrice(true);
+    setError("");
+    try {
+      const result = await apiRequest<{ verified: number; needsReview: number; errors: string[] }>(
+        "/api/admin/products/verify-prices",
+        { method: "POST", body: JSON.stringify({ ids: [draft.id] }) },
+      );
+      const refreshed = await apiRequest<{ products: AdminProduct[] }>(`/api/admin/products?search=${encodeURIComponent(draft.sku.trim())}&pageSize=5`);
+      const match = refreshed.products.find((product) => product.id === draft.id);
+      if (match) editProduct(match);
+      setNotice(result.verified
+        ? "Prix vérifié auprès de Carrefour Tunisie et mis à jour."
+        : `Correspondance non confirmée : ${result.errors[0] ?? "vérifiez le SKU."}`);
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setVerifyingDraftPrice(false);
+    }
+  };
+
+  const applySimilarProduct = (product: AdminProduct) => {
+    if (!draft) return;
+    setDraft({ ...draft, categoryId: product.categoryId, unit: product.unit });
+    setNotice(`Catégorie et unité reprises de « ${product.name} ». Vérifiez le prix avant d’enregistrer.`);
+  };
+
+  const addStoredImage = (url: string, source?: { name: string; url: string; rights: string }) => {
+    if (!draft) return;
+    if (draft.images.length >= 8) {
+      setError("Maximum 8 images par produit.");
+      return;
+    }
+    setError("");
+    setDraft({
+      ...draft,
+      imageStatus: "unverified",
+      imageSourceName: source?.name ?? draft.imageSourceName,
+      imageSourceUrl: source?.url ?? draft.imageSourceUrl,
+      imageUsageRights: source?.rights ?? draft.imageUsageRights,
+      images: [...draft.images, { key: crypto.randomUUID(), url, preview: url }],
+    });
+  };
+
+  const fetchImageFromUrl = async (url: string) => {
+    if (!url.trim()) return;
+    setFetchingImageUrl(true);
+    setError("");
+    try {
+      const result = await apiRequest<{ image: { url: string } }>("/api/admin/images/fetch-url", {
+        method: "POST",
+        body: JSON.stringify({ url: url.trim() }),
+      });
+      addStoredImage(result.image.url);
+      setImageUrlInput("");
+      setNotice("Photo récupérée depuis l’URL. Complétez la source et les droits avant de la marquer vérifiée.");
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setFetchingImageUrl(false);
+    }
+  };
+
+  const searchStockImages = async (query: string) => {
+    if (!query.trim()) return;
+    setImageSearchBusy(true);
+    setError("");
+    try {
+      const result = await apiRequest<{ results: StockImageResult[] }>(`/api/admin/images/search?q=${encodeURIComponent(query.trim())}`);
+      setImageSearchResults(result.results);
+    } catch (requestError) {
+      setError(messageOf(requestError));
+      setImageSearchResults([]);
+    } finally {
+      setImageSearchBusy(false);
+    }
+  };
+
+  const importStockImage = async (result: StockImageResult) => {
+    setImageImportingId(result.id);
+    setError("");
+    try {
+      const imported = await apiRequest<{ image: { url: string }; imageSourceName: string; imageSourceUrl: string; imageUsageRights: string }>(
+        "/api/admin/images/import",
+        {
+          method: "POST",
+          body: JSON.stringify({ importUrl: result.importUrl, pageUrl: result.pageUrl, photographer: result.photographer }),
+        },
+      );
+      addStoredImage(imported.image.url, { name: imported.imageSourceName, url: imported.imageSourceUrl, rights: imported.imageUsageRights });
+      setNotice("Photo libre de droits ajoutée. Vérifiez qu’elle correspond bien au produit avant de publier.");
+      setImageSearchOpen(false);
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setImageImportingId(null);
+    }
   };
 
   const updateSupplier = async (supplier: Supplier, status: string) => {
@@ -901,20 +1149,29 @@ export default function AdminDashboard() {
                 <select value={productVerification} onChange={(event) => { setProductVerification(event.target.value); setProductPage(1); }} aria-label="Filtrer par vérification"><option value="">Toutes les vérifications</option><option value="needs_review">À vérifier</option><option value="verified">Vérifié</option></select>
                 <select value={productSort} onChange={(event) => setProductSort(event.target.value)} aria-label="Trier les produits"><option value="updatedAt-desc">Plus récents</option><option value="name-asc">Nom A–Z</option><option value="price-asc">Prix croissant</option><option value="price-desc">Prix décroissant</option></select>
               </div>
-              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th><input type="checkbox" checked={products.length > 0 && products.every((product) => selectedProductIds.includes(product.id))} onChange={(event) => toggleVisibleProducts(event.currentTarget.checked)} aria-label="Sélectionner les produits visibles" /></th><th>Produit</th><th>Référence</th><th>Catégorie</th><th>Prix / source</th><th>Stock physique</th><th>Statut</th><th>Contrôles</th><th>À la une</th><th>Actions</th></tr></thead><tbody>
+              <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th><input type="checkbox" checked={products.length > 0 && products.every((product) => selectedProductIds.includes(product.id))} onChange={(event) => toggleVisibleProducts(event.currentTarget.checked)} aria-label="Sélectionner les produits visibles" /></th><th>Produit</th><th>Référence</th><th>Catégorie</th><th>Prix / source</th><th>Stock physique</th><th>Statut</th><th>Contrôles</th><th>À la une</th><th>Créé le</th><th>Modifié le</th><th>Actions</th></tr></thead><tbody>
                 {products.map((product) => <tr key={product.id}>
                   <td><input type="checkbox" checked={selectedProductIds.includes(product.id)} onChange={(event) => toggleProductSelection(product.id, event.currentTarget.checked)} aria-label={`Sélectionner ${product.name}`} /></td>
                   <td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<strong>{product.name}</strong></div></td>
                   <td>{product.sku || "—"}</td>
                   <td>{product.category.name}</td>
-                  <td>{formatPrice(product.priceTnd)} / {product.unit}<small className="admin-source-note">{product.priceStatus === "verified" ? product.priceSourceName : "Prix à vérifier"}</small></td>
-                  <td><input className="admin-stock-input" type="number" min={Number(product.inventory?.reservedQty ?? 0)} step="0.001" value={stockDrafts[product.id] ?? String(product.inventory?.quantity ?? 0)} onChange={(event) => setStockDrafts((current) => ({ ...current, [product.id]: event.target.value }))} aria-label={`Stock physique ${product.name}`} /> {product.unit}</td>
+                  <td>{formatPrice(product.priceTnd)} / {product.unit}<small className="admin-source-note">{product.priceStatus === "verified" ? product.priceSourceName : "Prix à vérifier"}</small><button type="button" className="admin-text-button" onClick={() => quickChangePrice(product)}>Changer le prix</button></td>
+                  <td><input className="admin-stock-input" type="number" min={Number(product.inventory?.reservedQty ?? 0)} step="0.001" value={stockDrafts[product.id] ?? String(product.inventory?.quantity ?? 0)} onChange={(event) => setStockDrafts((current) => ({ ...current, [product.id]: event.target.value }))} aria-label={`Stock physique ${product.name}`} /> {product.unit}<button type="button" className="admin-text-button" onClick={() => saveQuickStock(product)}>Enregistrer</button></td>
                   <td><span className={`admin-status ${product.status === "published" && (product.inventory?.availableQuantity ?? 0) <= 0 ? "out_of_stock" : product.status}`}>{productStatusLabel(product)}</span></td>
                   <td><div className="admin-product-checks">{productReadinessLabels(product).map((label) => <span className={label === "Prêt à publier" ? "ready" : "needs-review"} key={label}>{label}</span>)}</div></td>
                   <td>{product.isFeatured ? "Oui" : "Non"}</td>
-                  <td><button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button><button className="admin-icon-danger" aria-label={`Archiver ou supprimer ${product.name}`} onClick={() => void deleteProduct(product)}><Trash2 size={15} /></button></td>
+                  <td>{new Date(product.createdAt).toLocaleDateString("fr-TN")}</td>
+                  <td>{new Date(product.updatedAt).toLocaleDateString("fr-TN")}</td>
+                  <td className="admin-product-actions">
+                    <button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button>
+                    <button className="admin-text-button" onClick={() => viewProduct(product)}>Voir</button>
+                    <button className="admin-text-button" onClick={() => duplicateProduct(product)}>Dupliquer</button>
+                    <button className="admin-text-button" disabled={product.status === "archived"} onClick={() => togglePublishProduct(product)}>{product.status === "published" ? "Dépublier" : "Publier"}</button>
+                    {product.status !== "archived" && <button className="admin-text-button danger" onClick={() => archiveProduct(product)}>Archiver</button>}
+                    <button className="admin-icon-danger" aria-label={`Archiver ou supprimer ${product.name}`} onClick={() => void deleteProduct(product)}><Trash2 size={15} /></button>
+                  </td>
                 </tr>)}
-                {!products.length && <tr><td colSpan={10}>Aucun produit trouvé.</td></tr>}
+                {!products.length && <tr><td colSpan={12}>Aucun produit trouvé.</td></tr>}
               </tbody></table></div>
               <div className="admin-pagination"><span>Page {productPage} sur {Math.max(productPages, 1)}</span><button className="admin-secondary" disabled={productPage <= 1} onClick={() => setProductPage((current) => Math.max(current - 1, 1))}>Précédente</button><button className="admin-secondary" disabled={productPage >= productPages} onClick={() => setProductPage((current) => Math.min(current + 1, productPages))}>Suivante</button></div>
             </section>}
@@ -929,7 +1186,35 @@ export default function AdminDashboard() {
           </>
         )}
       </main>
-      {draft && <ProductEditor draft={draft} setDraft={setDraft} categories={categories} suppliers={suppliers} saving={saving} onClose={() => setDraft(null)} onSave={saveProduct} onImages={addImages} onMoveImage={moveImage} onRemoveImage={removeImage} />}
+      {draft && <ProductEditor
+        draft={draft}
+        setDraft={setDraft}
+        categories={categories}
+        suppliers={suppliers}
+        saving={saving}
+        onClose={() => { setDraft(null); setImageSearchOpen(false); setImageSearchResults([]); }}
+        onSave={saveProduct}
+        onImages={addImages}
+        onMoveImage={moveImage}
+        onRemoveImage={removeImage}
+        imageUrlInput={imageUrlInput}
+        setImageUrlInput={setImageUrlInput}
+        fetchingImageUrl={fetchingImageUrl}
+        onFetchImageUrl={fetchImageFromUrl}
+        imageSearchOpen={imageSearchOpen}
+        setImageSearchOpen={setImageSearchOpen}
+        imageSearchQuery={imageSearchQuery}
+        setImageSearchQuery={setImageSearchQuery}
+        imageSearchResults={imageSearchResults}
+        imageSearchBusy={imageSearchBusy}
+        imageImportingId={imageImportingId}
+        onSearchImages={searchStockImages}
+        onImportSearchResult={importStockImage}
+        similarProducts={similarProducts}
+        onApplySimilarProduct={applySimilarProduct}
+        onVerifyPrice={verifyDraftPrice}
+        verifyingDraftPrice={verifyingDraftPrice}
+      />}
     </div>
   );
 }
@@ -967,6 +1252,23 @@ function ProductEditor({
   onImages,
   onMoveImage,
   onRemoveImage,
+  imageUrlInput,
+  setImageUrlInput,
+  fetchingImageUrl,
+  onFetchImageUrl,
+  imageSearchOpen,
+  setImageSearchOpen,
+  imageSearchQuery,
+  setImageSearchQuery,
+  imageSearchResults,
+  imageSearchBusy,
+  imageImportingId,
+  onSearchImages,
+  onImportSearchResult,
+  similarProducts,
+  onApplySimilarProduct,
+  onVerifyPrice,
+  verifyingDraftPrice,
 }: {
   draft: ProductDraft;
   setDraft: (draft: ProductDraft) => void;
@@ -978,8 +1280,26 @@ function ProductEditor({
   onImages: (files: FileList | null) => void;
   onMoveImage: (index: number, direction: -1 | 1) => void;
   onRemoveImage: (index: number) => void;
+  imageUrlInput: string;
+  setImageUrlInput: (value: string) => void;
+  fetchingImageUrl: boolean;
+  onFetchImageUrl: (url: string) => void;
+  imageSearchOpen: boolean;
+  setImageSearchOpen: (open: boolean) => void;
+  imageSearchQuery: string;
+  setImageSearchQuery: (value: string) => void;
+  imageSearchResults: StockImageResult[];
+  imageSearchBusy: boolean;
+  imageImportingId: number | null;
+  onSearchImages: (query: string) => void;
+  onImportSearchResult: (result: StockImageResult) => void;
+  similarProducts: AdminProduct[];
+  onApplySimilarProduct: (product: AdminProduct) => void;
+  onVerifyPrice: () => void;
+  verifyingDraftPrice: boolean;
 }) {
   const update = <K extends keyof ProductDraft>(field: K, value: ProductDraft[K]) => setDraft({ ...draft, [field]: value });
+  const [isDragging, setIsDragging] = useState(false);
   return (
     <div className="admin-modal-backdrop" role="presentation">
       <section className="admin-editor" role="dialog" aria-modal="true" aria-labelledby="product-editor-title">
@@ -987,10 +1307,24 @@ function ProductEditor({
         <form onSubmit={onSave}>
           <div className="admin-form-grid">
             <label>Nom du produit<input value={draft.name} onChange={(event) => update("name", event.target.value)} minLength={2} required /></label>
-            <label>Référence / SKU<input value={draft.sku} onChange={(event) => update("sku", event.target.value)} maxLength={100} /></label>
+            {similarProducts.length > 0 && <div className="admin-form-wide admin-similar-products">
+              <strong>Produits similaires déjà en catalogue</strong>
+              <div className="admin-similar-list">
+                {similarProducts.map((product) => <button type="button" key={product.id} className="admin-similar-item" onClick={() => onApplySimilarProduct(product)}>
+                  {product.images[0] && <img src={product.images[0].url} alt="" />}
+                  <span>{product.name}</span>
+                  <small>{product.category.name} · {formatPrice(product.priceTnd)} / {product.unit}</small>
+                </button>)}
+              </div>
+              <p>Cliquez sur un produit pour reprendre sa catégorie et son unité — le prix reste à votre charge, jamais recopié automatiquement.</p>
+            </div>}
+            <label>Référence / SKU (code-barres)<input value={draft.sku} onChange={(event) => update("sku", event.target.value)} maxLength={100} /></label>
             <label>Catégorie<select value={draft.categoryId} onChange={(event) => update("categoryId", event.target.value)} required><option value="">Sélectionner</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
             <label className="admin-form-wide">Description<textarea value={draft.description} onChange={(event) => update("description", event.target.value)} minLength={5} rows={4} required /></label>
-            <label>Prix (TND)<input type="number" step="0.001" min="0.001" value={draft.priceTnd} onChange={(event) => update("priceTnd", event.target.value)} required /></label>
+            <label>Prix (TND)<input type="number" step="0.001" min="0.001" value={draft.priceTnd} onChange={(event) => update("priceTnd", event.target.value)} required />
+              {draft.id && draft.sku.trim() && <button type="button" className="admin-text-button" disabled={verifyingDraftPrice} onClick={onVerifyPrice}>{verifyingDraftPrice ? "Vérification…" : "Vérifier via Carrefour"}</button>}
+            </label>
+            <label>Prix d’achat (TND, facultatif)<input type="number" step="0.001" min="0" value={draft.purchasePriceTnd} onChange={(event) => update("purchasePriceTnd", event.target.value)} placeholder="Coût d’achat interne" /></label>
             <label>Unité<select value={draft.unit} onChange={(event) => update("unit", event.target.value as ProductDraft["unit"])}>{["kg", "g", "piece", "litre", "pack"].map((unit) => <option key={unit}>{unit}</option>)}</select></label>
             <label>Quantité en stock<input type="number" min="0" step="0.001" value={draft.quantity} onChange={(event) => update("quantity", event.target.value)} required /></label>
             <label>Seuil stock faible<input type="number" min="0" step="0.001" value={draft.lowStockAt} onChange={(event) => update("lowStockAt", event.target.value)} required /></label>
@@ -1010,7 +1344,45 @@ function ProductEditor({
             <label>URL de la source de la photo<input type="url" value={draft.imageSourceUrl} onChange={(event) => update("imageSourceUrl", event.target.value)} placeholder="https://" /></label>
             <label className="admin-form-wide">Droits / preuve d’autorisation de la photo<textarea value={draft.imageUsageRights} onChange={(event) => update("imageUsageRights", event.target.value)} rows={2} placeholder="Décrire la source et confirmer les droits d’utilisation" /></label>
           </div>
-          <div className="admin-image-upload"><label>Photos produit (JPG, PNG ou WebP · 3 Mo max par fichier · 8 images)<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { onImages(event.target.files); event.currentTarget.value = ""; }} /></label><div className="admin-image-list">{draft.images.map((image, index) => <div className="admin-image-item" key={image.key}><img src={image.preview} alt={`Aperçu ${index + 1}`} /><span>{index + 1}</span><button type="button" onClick={() => onMoveImage(index, -1)} aria-label="Déplacer vers le début" disabled={index === 0}>↑</button><button type="button" onClick={() => onMoveImage(index, 1)} aria-label="Déplacer vers la fin" disabled={index === draft.images.length - 1}>↓</button><button type="button" onClick={() => onRemoveImage(index)} aria-label="Supprimer l’image"><Trash2 size={14} /></button></div>)}</div></div>
+          <div className="admin-image-upload">
+            <div
+              className={`admin-dropzone${isDragging ? " dragging" : ""}`}
+              onDragOver={(event) => { event.preventDefault(); setIsDragging(true); }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={(event) => { event.preventDefault(); setIsDragging(false); onImages(event.dataTransfer.files); }}
+            >
+              <label>Photos produit — glissez-déposez ou choisissez un fichier (JPG, PNG ou WebP · 3 Mo max par fichier · 8 images)
+                <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { onImages(event.target.files); event.currentTarget.value = ""; }} />
+              </label>
+            </div>
+            <div className="admin-image-methods">
+              <div className="admin-image-url">
+                <input type="url" placeholder="URL de l’image (https://…)" value={imageUrlInput} onChange={(event) => setImageUrlInput(event.target.value)} />
+                <button type="button" className="admin-secondary" disabled={!imageUrlInput.trim() || fetchingImageUrl} onClick={() => onFetchImageUrl(imageUrlInput)}>
+                  <Upload size={14} />{fetchingImageUrl ? "Récupération…" : "Récupérer"}
+                </button>
+              </div>
+              <button type="button" className="admin-secondary" onClick={() => { setImageSearchOpen(!imageSearchOpen); if (!imageSearchQuery.trim()) setImageSearchQuery(draft.name); }}>
+                <Search size={14} /> Rechercher une image
+              </button>
+            </div>
+            {imageSearchOpen && <div className="admin-image-search">
+              <p>Photos libres de droits (Pexels) — utiles pour les produits génériques sans marque (fruits, légumes, viande/poisson au poids). Pas adapté à l’emballage précis d’un produit de marque.</p>
+              <div className="admin-image-search-bar">
+                <input value={imageSearchQuery} onChange={(event) => setImageSearchQuery(event.target.value)} placeholder="Ex. tomate, orange, poulet" />
+                <button type="button" className="admin-secondary" disabled={imageSearchBusy || !imageSearchQuery.trim()} onClick={() => onSearchImages(imageSearchQuery)}>{imageSearchBusy ? "Recherche…" : "Rechercher"}</button>
+              </div>
+              <div className="admin-image-gallery">
+                {imageSearchResults.map((result) => <div className="admin-image-result" key={result.id}>
+                  <img src={result.thumbnailUrl} alt="" />
+                  <small>Photo : {result.photographer}</small>
+                  <button type="button" className="admin-text-button" disabled={imageImportingId === result.id} onClick={() => onImportSearchResult(result)}>{imageImportingId === result.id ? "Import…" : "Utiliser cette photo"}</button>
+                </div>)}
+                {!imageSearchResults.length && !imageSearchBusy && <p>Aucun résultat pour l’instant — lancez une recherche.</p>}
+              </div>
+            </div>}
+            <div className="admin-image-list">{draft.images.map((image, index) => <div className="admin-image-item" key={image.key}><img src={image.preview} alt={`Aperçu ${index + 1}`} /><span>{index + 1}</span><button type="button" onClick={() => onMoveImage(index, -1)} aria-label="Déplacer vers le début" disabled={index === 0}>↑</button><button type="button" onClick={() => onMoveImage(index, 1)} aria-label="Déplacer vers la fin" disabled={index === draft.images.length - 1}>↓</button><button type="button" onClick={() => onRemoveImage(index)} aria-label="Supprimer l’image"><Trash2 size={14} /></button></div>)}</div>
+          </div>
           <footer><button type="button" className="admin-secondary" onClick={onClose}>Annuler</button><button className="admin-primary" disabled={saving}>{saving ? "Enregistrement…" : "Enregistrer le produit"}</button></footer>
         </form>
       </section>

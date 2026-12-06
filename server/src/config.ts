@@ -12,6 +12,7 @@ const configSchema = z.object({
   SUPABASE_AUTH_KEY: z.string().min(1),
   SUPABASE_SECRET_KEY: z.string().min(1),
   UPLOAD_DIR: z.string().default("./uploads"),
+  PEXELS_API_KEY: z.string().min(1).optional(),
 });
 
 const parsed = configSchema.safeParse({

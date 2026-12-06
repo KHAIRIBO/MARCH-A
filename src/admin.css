@@ -115,6 +115,8 @@
 .admin-no-image { color: #899189; font-size: 9px; white-space: nowrap; }
 .admin-category-file-button { min-height: 30px; padding: 0 8px; }
 .admin-stock-input { width: 78px; height: 30px; padding: 0 5px; border: 1px solid #dedfd7; font: inherit; }
+.admin-product-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 190px; }
+.admin-product-actions .admin-text-button { margin-right: 0; white-space: nowrap; }
 .admin-zone-form, .admin-settings-form { margin: 18px 0 22px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .admin-zone-form label, .admin-settings-form label { display: grid; gap: 6px; color: #566157; font-size: 10px; }
 .admin-zone-form input, .admin-settings-form input { min-width: 0; height: 38px; padding: 0 9px; border: 1px solid #dfe1d8; background: #fff; font-size: 11px; }
@@ -154,6 +156,28 @@
 .admin-image-item span { position: absolute; top: 4px; left: 4px; padding: 2px 4px; color: white; background: rgba(0,0,0,.55); font-size: 9px; }
 .admin-image-item button { padding: 1px; border: 1px solid #e0e1da; background: white; font-size: 11px; cursor: pointer; }
 .admin-image-item button:disabled { opacity: .45; cursor: default; }
+.admin-dropzone { padding: 4px; border: 1px dashed transparent; transition: border-color .15s, background .15s; }
+.admin-dropzone.dragging { border-color: #276343; background: #eef3ec; }
+.admin-image-methods { margin-top: 11px; display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.admin-image-url { display: flex; gap: 6px; flex: 1 1 260px; }
+.admin-image-url input { flex: 1; min-height: 37px; padding: 8px 9px; border: 1px solid #dfe1d8; font-size: 10px; }
+.admin-image-search { margin-top: 11px; padding: 12px; border: 1px solid #e6e5dc; background: #f8f8f3; }
+.admin-image-search > p { margin: 0 0 9px; color: #788078; font-size: 10px; line-height: 1.6; }
+.admin-image-search-bar { display: flex; gap: 6px; }
+.admin-image-search-bar input { flex: 1; min-height: 37px; padding: 8px 9px; border: 1px solid #dfe1d8; font-size: 10px; }
+.admin-image-gallery { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fill,minmax(110px,1fr)); gap: 9px; }
+.admin-image-result { padding: 6px; display: grid; gap: 5px; border: 1px solid #e6e5dc; background: #fff; text-align: center; }
+.admin-image-result img { width: 100%; height: 76px; object-fit: cover; }
+.admin-image-result small { color: #788078; font-size: 9px; }
+.admin-image-result button { margin: 0 auto; }
+.admin-similar-products { margin: 2px 0 4px; padding: 10px 12px; border: 1px solid #e6e5dc; background: #f8f8f3; }
+.admin-similar-products > strong { color: #263a30; font-size: 11px; }
+.admin-similar-products > p { margin: 8px 0 0; color: #788078; font-size: 9px; line-height: 1.6; }
+.admin-similar-list { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.admin-similar-item { width: 118px; padding: 6px; display: grid; gap: 4px; border: 1px solid #e0e1da; background: #fff; text-align: left; cursor: pointer; }
+.admin-similar-item img { width: 100%; height: 56px; object-fit: cover; }
+.admin-similar-item span { color: #344239; font-size: 10px; font-weight: 600; }
+.admin-similar-item small { color: #788078; font-size: 9px; }
 .admin-editor form > footer { display: flex; justify-content: end; gap: 8px; padding-top: 13px; border-top: 1px solid #e5e7df; }
 @media (max-width: 900px) { .admin-layout { grid-template-columns: 205px minmax(0, 1fr); } .admin-sidebar { padding-right: 10px; padding-left: 10px; } .admin-main { padding: 22px 18px 40px; } .admin-dashboard-grid { grid-template-columns: 1fr; } }
 @media (max-width: 640px) {

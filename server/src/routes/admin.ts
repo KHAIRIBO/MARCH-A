@@ -1,4 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
+import dns from "node:dns/promises";
+import net from "node:net";
 import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
@@ -24,6 +26,7 @@ type ProductRow = {
   description: string;
   categoryId: string;
   priceTnd: number;
+  purchasePriceTnd: number | null;
   unit: "kg" | "g" | "piece" | "litre" | "pack";
   minOrderQty: number;
   origin: string;
@@ -88,6 +91,7 @@ const productInputSchema = z.object({
   description: z.string().trim().min(5).max(10000),
   categoryId: z.string().min(1),
   priceTnd: z.coerce.number().finite().min(0.001).max(10000000),
+  purchasePriceTnd: z.coerce.number().finite().min(0).max(10000000).nullable().optional().transform((value) => value ?? null),
   unit: z.enum(["kg", "g", "piece", "litre", "pack"]),
   quantity: z.coerce.number().finite().min(0).max(100000000),
   minOrderQty: z.coerce.number().finite().positive().max(100000000),
@@ -662,6 +666,7 @@ router.post("/products", async (request, response) => {
     description: input.description,
     categoryId: input.categoryId,
     priceTnd: input.priceTnd,
+    purchasePriceTnd: input.purchasePriceTnd,
     unit: input.unit,
     minOrderQty: input.minOrderQty,
     origin: input.origin,
@@ -690,7 +695,7 @@ router.post("/products", async (request, response) => {
 
   if (input.imageUrls.length) {
     const { error } = await supabase.from("ProductImage").insert(input.imageUrls.map((url, sortOrder) => ({
-      id: randomUUID(), productId: id, url, altText: input.name, sortOrder,
+      id: randomUUID(), productId: id, url, altText: input.name, sortOrder, createdAt: now, updatedAt: now,
     })));
     throwDatabaseError(error, "Could not create product images");
   }
@@ -755,6 +760,7 @@ router.patch("/products/:id", async (request, response) => {
     description: input.description,
     categoryId: input.categoryId,
     priceTnd: input.priceTnd,
+    purchasePriceTnd: input.purchasePriceTnd,
     unit: input.unit,
     minOrderQty: input.minOrderQty,
     origin: input.origin,
@@ -784,7 +790,7 @@ router.patch("/products/:id", async (request, response) => {
   throwDatabaseError(deleteImagesError, "Could not replace product images");
   if (input.imageUrls.length) {
     const { error } = await supabase.from("ProductImage").insert(input.imageUrls.map((url, sortOrder) => ({
-      id: randomUUID(), productId: id, url, altText: input.name, sortOrder,
+      id: randomUUID(), productId: id, url, altText: input.name, sortOrder, createdAt: now, updatedAt: now,
     })));
     throwDatabaseError(error, "Could not replace product images");
   }
@@ -813,6 +819,17 @@ router.delete("/products/:id", async (request, response) => {
   throwDatabaseError(historyError, "Could not check product order history");
   if ((count ?? 0) > 0) {
     throw new HttpError(409, "PRODUCT_HAS_ORDER_HISTORY", "Products in order history cannot be deleted. Archive this product instead.");
+  }
+  const { data: inventoryRow, error: inventoryLookupError } = await supabase.from("Inventory")
+    .select("id").eq("productId", id).maybeSingle();
+  throwDatabaseError(inventoryLookupError, "Could not check product inventory history");
+  if (inventoryRow) {
+    const { count: movementCount, error: movementError } = await supabase.from("InventoryMovement")
+      .select("id", { count: "exact", head: true }).eq("inventoryId", inventoryRow.id);
+    throwDatabaseError(movementError, "Could not check product inventory history");
+    if ((movementCount ?? 0) > 0) {
+      throw new HttpError(409, "PRODUCT_HAS_INVENTORY_HISTORY", "Products with recorded stock movements cannot be deleted. Archive this product instead.");
+    }
   }
   const { data: product, error: productError } = await supabase.from("Product")
     .select("id").eq("id", id).maybeSingle();
@@ -881,12 +898,15 @@ router.post("/products/images/by-sku", productImageUpload, async (request, respo
     throw new HttpError(502, "PRODUCT_IMAGE_UNAVAILABLE", "L’image envoyée ne peut pas être vérifiée dans le stockage public.");
   }
 
+  const now = new Date().toISOString();
   const { error: insertError } = await supabase.from("ProductImage").insert({
     id: randomUUID(),
     productId: product.id,
     url: publicUrl,
     altText: product.name,
     sortOrder: existingImages?.length ?? 0,
+    createdAt: now,
+    updatedAt: now,
   });
   if (insertError) {
     const { error: cleanupError } = await storage.remove([objectPath]);
@@ -899,7 +919,7 @@ router.post("/products/images/by-sku", productImageUpload, async (request, respo
       imageSourceName: "Photo autorisée par MARCHÉO",
       imageUsageRights: "Droits confirmés par l’administrateur lors de l’import; correspondance visuelle à valider.",
       imageVerifiedAt: null,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     }).eq("id", product.id);
     if (verificationError) {
       const { error: deleteError } = await supabase.from("ProductImage").delete()
@@ -1253,28 +1273,28 @@ router.patch("/products/bulk-stock", async (request, response) => {
   response.status(failed.length ? 207 : 200).json({ updated, failed });
 });
 
-router.post("/uploads", upload.array("images", 8), async (request, response) => {
-  const files = request.files as Express.Multer.File[] | undefined;
-  if (!files?.length) throw new HttpError(400, "IMAGES_REQUIRED", "Select at least one JPG, PNG, or WebP image.");
-  const kind = z.enum(["products", "categories", "promotions"]).default("products").parse(request.body.kind);
-  const storage = supabase.storage.from(imageBucket);
-  const converted = await Promise.all(files.map(async (file) => {
-    try {
-      const image = sharp(file.buffer, { limitInputPixels: 40000000, failOn: "error" });
-      const metadata = await image.metadata();
-      if (!metadata.format || !["jpeg", "png", "webp"].includes(metadata.format)) {
-        throw new HttpError(400, "INVALID_IMAGE_CONTENT", "The uploaded file is not a supported image.");
-      }
-      return await image.rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 86 }).toBuffer();
-    } catch (error) {
-      if (error instanceof HttpError) throw error;
-      throw new HttpError(400, "INVALID_IMAGE_CONTENT", "One or more images could not be decoded.");
+type ImageKind = "products" | "categories" | "promotions";
+
+async function convertImageBuffer(buffer: Buffer): Promise<Buffer> {
+  try {
+    const image = sharp(buffer, { limitInputPixels: 40000000, failOn: "error" });
+    const metadata = await image.metadata();
+    if (!metadata.format || !["jpeg", "png", "webp"].includes(metadata.format)) {
+      throw new HttpError(400, "INVALID_IMAGE_CONTENT", "The uploaded file is not a supported image.");
     }
-  }));
+    return await image.rotate().resize({ width: 2400, height: 2400, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 86 }).toBuffer();
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, "INVALID_IMAGE_CONTENT", "One or more images could not be decoded.");
+  }
+}
+
+async function storeConvertedImages(images: Buffer[], kind: ImageKind) {
+  const storage = supabase.storage.from(imageBucket);
   const uploadedPaths: string[] = [];
   try {
-    for (const image of converted) {
+    for (const image of images) {
       const objectPath = `${kind}/${randomUUID()}.webp`;
       const { error } = await storage.upload(objectPath, image, {
         cacheControl: "31536000",
@@ -1291,11 +1311,158 @@ router.post("/uploads", upload.array("images", 8), async (request, response) => 
     }
     throw error;
   }
-  response.status(201).json({
-    images: uploadedPaths.map((objectPath, sortOrder) => ({
-      url: storage.getPublicUrl(objectPath).data.publicUrl,
-      sortOrder,
+  return uploadedPaths.map((objectPath, sortOrder) => ({
+    url: storage.getPublicUrl(objectPath).data.publicUrl,
+    sortOrder,
+  }));
+}
+
+async function convertAndStoreImage(buffer: Buffer, kind: ImageKind) {
+  const converted = await convertImageBuffer(buffer);
+  const [stored] = await storeConvertedImages([converted], kind);
+  return stored;
+}
+
+const MAX_EXTERNAL_IMAGE_BYTES = 8 * 1024 * 1024;
+
+function isPrivateOrReservedAddress(address: string): boolean {
+  if (net.isIPv4(address)) {
+    const [a, b] = address.split(".").map(Number);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    return false;
+  }
+  const lower = address.toLowerCase();
+  if (lower === "::1") return true;
+  if (lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")) return true;
+  if (lower.startsWith("::ffff:")) return isPrivateOrReservedAddress(lower.slice(7));
+  return false;
+}
+
+async function fetchExternalImage(targetUrl: string, allowedHosts?: string[]): Promise<Buffer> {
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    throw new HttpError(400, "INVALID_IMAGE_URL", "Provide a valid image URL.");
+  }
+  if (parsed.protocol !== "https:") {
+    throw new HttpError(400, "INVALID_IMAGE_URL", "Image URLs must use https.");
+  }
+  if (allowedHosts && !allowedHosts.includes(parsed.hostname)) {
+    throw new HttpError(400, "INVALID_IMAGE_URL", "This image host is not allowed.");
+  }
+  let resolved: { address: string }[];
+  try {
+    resolved = await dns.lookup(parsed.hostname, { all: true });
+  } catch {
+    throw new HttpError(400, "INVALID_IMAGE_URL", "Could not resolve the image host.");
+  }
+  if (!resolved.length || resolved.some((entry) => isPrivateOrReservedAddress(entry.address))) {
+    throw new HttpError(400, "INVALID_IMAGE_URL", "This image host is not reachable from the server.");
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  try {
+    const externalResponse = await fetch(parsed.toString(), { signal: controller.signal, redirect: "error" });
+    if (!externalResponse.ok) throw new HttpError(400, "IMAGE_FETCH_FAILED", "Could not download the image.");
+    const contentType = externalResponse.headers.get("content-type") ?? "";
+    if (!/^image\/(jpeg|png|webp)/i.test(contentType)) {
+      throw new HttpError(400, "INVALID_IMAGE_CONTENT", "The URL did not return a JPG, PNG, or WebP image.");
+    }
+    const contentLength = Number(externalResponse.headers.get("content-length") ?? "0");
+    if (contentLength > MAX_EXTERNAL_IMAGE_BYTES) {
+      throw new HttpError(400, "IMAGE_TOO_LARGE", "The image is larger than 8 MB.");
+    }
+    const arrayBuffer = await externalResponse.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_EXTERNAL_IMAGE_BYTES) {
+      throw new HttpError(400, "IMAGE_TOO_LARGE", "The image is larger than 8 MB.");
+    }
+    return Buffer.from(arrayBuffer);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(400, "IMAGE_FETCH_FAILED", "Could not download the image from this URL. Direct links only; redirects are not followed.");
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+router.post("/uploads", upload.array("images", 8), async (request, response) => {
+  const files = request.files as Express.Multer.File[] | undefined;
+  if (!files?.length) throw new HttpError(400, "IMAGES_REQUIRED", "Select at least one JPG, PNG, or WebP image.");
+  const kind = z.enum(["products", "categories", "promotions"]).default("products").parse(request.body.kind);
+  const converted = await Promise.all(files.map((file) => convertImageBuffer(file.buffer)));
+  const images = await storeConvertedImages(converted, kind);
+  response.status(201).json({ images });
+});
+
+const imageUrlFetchSchema = z.object({ url: z.string().url().max(2048) });
+
+router.post("/images/fetch-url", async (request, response) => {
+  const { url } = imageUrlFetchSchema.parse(request.body);
+  const buffer = await fetchExternalImage(url);
+  const image = await convertAndStoreImage(buffer, "products");
+  response.status(201).json({ image });
+});
+
+type PexelsPhoto = {
+  id: number;
+  photographer: string;
+  url: string;
+  src: { medium: string; large: string; original: string };
+};
+
+router.get("/images/search", async (request, response) => {
+  if (!config.PEXELS_API_KEY) {
+    throw new HttpError(503, "IMAGE_SEARCH_NOT_CONFIGURED", "Image search is not configured. Add PEXELS_API_KEY to the server environment.");
+  }
+  const query = z.string().trim().min(2).max(120).parse(request.query.q);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
+  let payload: { photos?: PexelsPhoto[] };
+  try {
+    const pexelsResponse = await fetch(`https://api.pexels.com/v1/search?query=${encodeURIComponent(query)}&per_page=12`, {
+      headers: { Authorization: config.PEXELS_API_KEY },
+      signal: controller.signal,
+    });
+    if (!pexelsResponse.ok) throw new HttpError(502, "IMAGE_SEARCH_FAILED", "The image search service did not respond.");
+    payload = await pexelsResponse.json() as { photos?: PexelsPhoto[] };
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, "IMAGE_SEARCH_FAILED", "The image search service did not respond.");
+  } finally {
+    clearTimeout(timeout);
+  }
+  response.json({
+    results: (payload.photos ?? []).map((photo) => ({
+      id: photo.id,
+      thumbnailUrl: photo.src.medium,
+      previewUrl: photo.src.large,
+      importUrl: photo.src.original,
+      photographer: photo.photographer,
+      pageUrl: photo.url,
     })),
+  });
+});
+
+const imageImportSchema = z.object({
+  importUrl: z.string().url().max(2048),
+  pageUrl: z.string().url().max(2048),
+  photographer: z.string().trim().min(1).max(160),
+});
+
+router.post("/images/import", async (request, response) => {
+  const input = imageImportSchema.parse(request.body);
+  const buffer = await fetchExternalImage(input.importUrl, ["images.pexels.com"]);
+  const image = await convertAndStoreImage(buffer, "products");
+  response.status(201).json({
+    image,
+    imageSourceName: "Pexels",
+    imageSourceUrl: input.pageUrl,
+    imageUsageRights: `Pexels License — usage commercial libre, attribution non obligatoire. Photo par ${input.photographer} sur Pexels.`,
   });
 });
 
