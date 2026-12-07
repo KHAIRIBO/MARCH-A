@@ -47,6 +47,7 @@ export type ApiProduct = {
   supplier: Product["supplier"];
   isFeatured: boolean;
   availableQuantity: number;
+  lowStockAt: number;
   availability: Product["availability"];
   images: Product["images"];
 };

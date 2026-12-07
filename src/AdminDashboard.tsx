@@ -228,6 +228,8 @@ export default function AdminDashboard() {
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [productCsv, setProductCsv] = useState<File | null>(null);
+  const [stockCsv, setStockCsv] = useState<File | null>(null);
+  const [importingStockCsv, setImportingStockCsv] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
   const [imageFiles, setImageFiles] = useState<File[]>([]);
   const [confirmImageRights, setConfirmImageRights] = useState(false);
@@ -477,6 +479,39 @@ export default function AdminDashboard() {
       setError(messageOf(requestError));
     } finally {
       setImportingCsv(false);
+    }
+  };
+
+  const importStockCsv = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!stockCsv) {
+      setError("Sélectionnez un fichier CSV.");
+      return;
+    }
+    const form = event.currentTarget;
+    const body = new FormData();
+    body.append("file", stockCsv);
+    setImportingStockCsv(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await apiRequest<{
+        updated: number;
+        failed: number;
+        notFound: string[];
+        ambiguous: string[];
+        invalid: string[];
+      }>("/api/admin/products/import-stock-csv", { method: "POST", body });
+      form.reset();
+      setStockCsv(null);
+      await loadSection("products");
+      const issues = [...result.notFound, ...result.ambiguous, ...result.invalid];
+      setNotice(`${result.updated} stock(s) mis à jour et vérifié(s).${result.failed ? ` ${result.failed} échec(s).` : ""}`);
+      if (issues.length) setError(`${issues.length} ligne(s) ignorée(s) : ${issues.slice(0, 4).join(" · ")}`);
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    } finally {
+      setImportingStockCsv(false);
     }
   };
 
@@ -1129,6 +1164,11 @@ export default function AdminDashboard() {
                 <label>Fichier CSV<input type="file" accept=".csv,text/csv" onChange={(event) => setProductCsv(event.currentTarget.files?.[0] ?? null)} /></label>
                 <button className="admin-secondary" type="submit" disabled={!productCsv || importingCsv}><Upload size={15} />{importingCsv ? "Importation…" : "Importer le CSV"}</button>
               </form>
+              <form className="admin-csv-import" onSubmit={importStockCsv}>
+                <div><strong>Importer des stocks par CSV</strong><p>Colonnes requises : product_name, sku, stock_quantity. Le SKU est utilisé en priorité pour trouver le produit; sans SKU, le nom doit être unique. Chaque quantité remplace le stock physique et est aussitôt vérifiée.</p></div>
+                <label>Fichier CSV<input type="file" accept=".csv,text/csv" onChange={(event) => setStockCsv(event.currentTarget.files?.[0] ?? null)} /></label>
+                <button className="admin-secondary" type="submit" disabled={!stockCsv || importingStockCsv}><Upload size={15} />{importingStockCsv ? "Importation…" : "Importer les stocks"}</button>
+              </form>
               <div className="admin-bulk-toolbar">
                 <strong>{selectedProductIds.length} sélectionné(s)</strong>
                 <label>Statut<select value={bulkStatus} onChange={(event) => setBulkStatus(event.target.value as AdminProduct["status"])}><option value="draft">Brouillon</option><option value="pending">En attente</option><option value="published">Publier les produits prêts</option><option value="archived">Archiver</option></select></label>
@@ -1152,7 +1192,7 @@ export default function AdminDashboard() {
               <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th><input type="checkbox" checked={products.length > 0 && products.every((product) => selectedProductIds.includes(product.id))} onChange={(event) => toggleVisibleProducts(event.currentTarget.checked)} aria-label="Sélectionner les produits visibles" /></th><th>Produit</th><th>Référence</th><th>Catégorie</th><th>Prix / source</th><th>Stock physique</th><th>Statut</th><th>Contrôles</th><th>À la une</th><th>Créé le</th><th>Modifié le</th><th>Actions</th></tr></thead><tbody>
                 {products.map((product) => <tr key={product.id}>
                   <td><input type="checkbox" checked={selectedProductIds.includes(product.id)} onChange={(event) => toggleProductSelection(product.id, event.currentTarget.checked)} aria-label={`Sélectionner ${product.name}`} /></td>
-                  <td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<strong>{product.name}</strong></div></td>
+                  <td><div className="admin-product-cell">{product.images[0] && <img src={product.images[0].url} alt="" />}<div><strong>{product.name}</strong>{!product.images.length && product.priceSourceUrl && <a className="admin-text-button" href={product.priceSourceUrl} target="_blank" rel="noopener noreferrer">Voir la fiche source</a>}</div></div></td>
                   <td>{product.sku || "—"}</td>
                   <td>{product.category.name}</td>
                   <td>{formatPrice(product.priceTnd)} / {product.unit}<small className="admin-source-note">{product.priceStatus === "verified" ? product.priceSourceName : "Prix à vérifier"}</small><button type="button" className="admin-text-button" onClick={() => quickChangePrice(product)}>Changer le prix</button></td>
@@ -1355,6 +1395,9 @@ function ProductEditor({
                 <input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => { onImages(event.target.files); event.currentTarget.value = ""; }} />
               </label>
             </div>
+            {draft.priceSourceUrl && <p className="admin-source-hint">
+              <a href={draft.priceSourceUrl} target="_blank" rel="noopener noreferrer">Voir la fiche source (Carrefour)</a> — ouvrez-la, clic droit sur la vraie photo du produit → copier l’adresse de l’image → collez-la ci-dessous.
+            </p>}
             <div className="admin-image-methods">
               <div className="admin-image-url">
                 <input type="url" placeholder="URL de l’image (https://…)" value={imageUrlInput} onChange={(event) => setImageUrlInput(event.target.value)} />

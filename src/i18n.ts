@@ -256,6 +256,9 @@ const tunisianArabic: Record<string, string> = {
     "صورة واسم للتجربة. ما ثماش فلاح مربوط بالمنتوج في النسخة هاذي.",
   "Visuel de démonstration. Produit, origine et disponibilité à confirmer.":
     "صورة للتجربة. المنتوج والأصل والتوفّر يلزمهم تأكيد.",
+  "En stock": "موجود",
+  "Rupture de stock": "ما فماش",
+  "Produit en rupture de stock": "المنتوج ما فماش",
 };
 
 export function translate(text: string, language: Language): string {

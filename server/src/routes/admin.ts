@@ -1189,14 +1189,8 @@ router.post("/products/verify-images", async (request, response) => {
   response.json({ reachable, needsReview, errors });
 });
 
-router.patch("/products/bulk-stock", async (request, response) => {
-  const input = z.object({
-    updates: z.array(z.object({
-      id: z.string().min(1),
-      quantity: z.coerce.number().finite().min(0).max(100000000),
-    })).min(1).max(100).refine((updates) => new Set(updates.map((item) => item.id)).size === updates.length),
-  }).parse(request.body);
-  const ids = input.updates.map((update) => update.id);
+async function applyStockUpdates(updates: { id: string; quantity: number }[], note: string) {
+  const ids = updates.map((update) => update.id);
   const { data, error } = await supabase.from("Inventory")
     .select("id,productId,quantity,reservedQty,product:Product(id,status)")
     .in("productId", ids);
@@ -1212,7 +1206,7 @@ router.patch("/products/bulk-stock", async (request, response) => {
   if (inventoryByProduct.size !== ids.length) {
     throw new HttpError(404, "INVENTORY_NOT_FOUND", "Inventory for one or more selected products was not found.");
   }
-  for (const update of input.updates) {
+  for (const update of updates) {
     const inventory = inventoryByProduct.get(update.id)!;
     if (update.quantity < Number(inventory.reservedQty)) {
       throw new HttpError(409, "STOCK_RESERVED", "A stock quantity cannot be lower than its reserved quantity.");
@@ -1221,7 +1215,7 @@ router.patch("/products/bulk-stock", async (request, response) => {
 
   const updated: string[] = [];
   const failed: { id: string; message: string }[] = [];
-  for (const update of input.updates) {
+  for (const update of updates) {
     const inventory = inventoryByProduct.get(update.id)!;
     const now = new Date().toISOString();
     const quantityDelta = update.quantity - Number(inventory.quantity);
@@ -1245,7 +1239,7 @@ router.patch("/products/bulk-stock", async (request, response) => {
       type: "adjustment",
       quantityDelta,
       reservedDelta: 0,
-      note: "Stock physique confirmé par administrateur via mise à jour en lot.",
+      note,
     });
     if (movementError) {
       const { error: rollbackError } = await supabase.from("Inventory").update({
@@ -1269,8 +1263,100 @@ router.patch("/products/bulk-stock", async (request, response) => {
 
     updated.push(update.id);
   }
+  return { updated, failed };
+}
+
+router.patch("/products/bulk-stock", async (request, response) => {
+  const input = z.object({
+    updates: z.array(z.object({
+      id: z.string().min(1),
+      quantity: z.coerce.number().finite().min(0).max(100000000),
+    })).min(1).max(100).refine((updates) => new Set(updates.map((item) => item.id)).size === updates.length),
+  }).parse(request.body);
+  const { updated, failed } = await applyStockUpdates(
+    input.updates,
+    "Stock physique confirmé par administrateur via mise à jour en lot.",
+  );
 
   response.status(failed.length ? 207 : 200).json({ updated, failed });
+});
+
+const stockCsvHeaders = ["product_name", "sku", "stock_quantity"];
+const stockCsvUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 2 * 1024 * 1024, files: 1 },
+}).single("file");
+
+router.post("/products/import-stock-csv", stockCsvUpload, async (request, response) => {
+  const file = request.file;
+  if (!file) throw new HttpError(400, "CSV_REQUIRED", "Sélectionnez un fichier CSV.");
+  if (!file.originalname.toLocaleLowerCase().endsWith(".csv")) {
+    throw new HttpError(400, "INVALID_CSV_FILE", "Le fichier doit avoir l’extension .csv.");
+  }
+
+  let rows;
+  try {
+    rows = parseCsvRecords(file.buffer.toString("utf8"), stockCsvHeaders, file.originalname);
+  } catch (error) {
+    throw new HttpError(400, "INVALID_CSV", error instanceof Error ? error.message : "Le fichier CSV est invalide.");
+  }
+  if (rows.length === 0 || rows.length > 1000) {
+    throw new HttpError(400, "INVALID_CSV_ROW_COUNT", "Le CSV doit contenir entre 1 et 1000 lignes.");
+  }
+
+  const { data: products, error: productsError } = await supabase.from("Product").select("id,name,sku");
+  throwDatabaseError(productsError, "Could not load products for stock import");
+  const bySku = new Map((products ?? []).filter((product) => product.sku).map((product) => [product.sku as string, product]));
+  const byName = new Map<string, typeof products>();
+  for (const product of products ?? []) {
+    const key = product.name.trim();
+    byName.set(key, [...(byName.get(key) ?? []), product]);
+  }
+
+  const matched: { id: string; quantity: number }[] = [];
+  const notFound: string[] = [];
+  const ambiguous: string[] = [];
+  const invalid: string[] = [];
+  const seen = new Set<string>();
+  rows.forEach((row, index) => {
+    const rowNumber = index + 2;
+    const name = row.product_name.trim();
+    const sku = row.sku.trim();
+    const quantity = Number(row.stock_quantity);
+    if (!Number.isFinite(quantity) || quantity < 0 || quantity > 100000000) {
+      invalid.push(`Ligne ${rowNumber} (${name || sku}) : quantité invalide ou négative.`);
+      return;
+    }
+    const bySkuMatch = sku ? bySku.get(sku) : undefined;
+    const byNameMatches = !bySkuMatch && name ? byName.get(name) ?? [] : [];
+    const product = bySkuMatch ?? (byNameMatches.length === 1 ? byNameMatches[0] : undefined);
+    if (!product) {
+      if (byNameMatches.length > 1) {
+        ambiguous.push(`Ligne ${rowNumber} (${name}) : plusieurs produits portent ce nom, précisez le SKU.`);
+      } else {
+        notFound.push(`Ligne ${rowNumber} : aucun produit ne correspond à "${name || sku}".`);
+      }
+      return;
+    }
+    if (seen.has(product.id)) {
+      invalid.push(`Ligne ${rowNumber} (${name || sku}) : produit déjà mis à jour par une ligne précédente de ce fichier.`);
+      return;
+    }
+    seen.add(product.id);
+    matched.push({ id: product.id, quantity });
+  });
+
+  const { updated, failed } = matched.length
+    ? await applyStockUpdates(matched, "Stock physique confirmé par administrateur via import CSV.")
+    : { updated: [], failed: [] };
+
+  response.status(failed.length || notFound.length || ambiguous.length || invalid.length ? 207 : 200).json({
+    updated: updated.length,
+    failed: failed.length,
+    notFound,
+    ambiguous,
+    invalid,
+  });
 });
 
 type ImageKind = "products" | "categories" | "promotions";
@@ -1485,8 +1571,10 @@ router.get("/categories", async (_request, response) => {
 router.post("/categories", async (request, response) => {
   const input = categorySchema.parse(request.body);
   await validateCategoryParent(input.parentId);
+  const now = new Date().toISOString();
   const { data: category, error } = await supabase.from("Category").insert({
     id: randomUUID(), ...input, slug: input.slug ?? `${slugify(input.name)}-${randomUUID().slice(0, 6)}`,
+    createdAt: now, updatedAt: now,
   }).select("*").single();
   if (error?.code === "23505") throw new HttpError(409, "CATEGORY_SLUG_IN_USE", "This category slug is already in use.");
   throwDatabaseError(error, "Could not create category");
@@ -1646,6 +1734,7 @@ router.get("/suppliers", async (request, response) => {
 
 router.post("/suppliers", async (request, response) => {
   const input = supplierInputSchema.parse(request.body);
+  const now = new Date().toISOString();
   const { data: supplier, error } = await supabase.from("Supplier").insert({
     id: randomUUID(),
     name: input.name,
@@ -1656,6 +1745,8 @@ router.post("/suppliers", async (request, response) => {
     address: input.address ?? null,
     status: input.status ?? "pending",
     commissionBps: input.commissionBps ?? 0,
+    createdAt: now,
+    updatedAt: now,
   }).select("*").single();
   throwDatabaseError(error, "Could not create supplier");
   if (!supplier) throw new Error("Could not create supplier: no supplier was returned.");
@@ -1831,8 +1922,9 @@ router.get("/delivery-zones", async (_request, response) => {
 
 router.post("/delivery-zones", async (request, response) => {
   const input = deliveryZoneSchema.parse(request.body);
+  const now = new Date().toISOString();
   const { data: zone, error } = await supabase.from("DeliveryZone")
-    .insert({ id: randomUUID(), ...input }).select("*").single();
+    .insert({ id: randomUUID(), ...input, createdAt: now, updatedAt: now }).select("*").single();
   throwDatabaseError(error, "Could not create delivery zone");
   if (!zone) throw new Error("Could not create delivery zone: no zone was returned.");
   response.status(201).json({ zone: { ...zone, feeTnd: Number(zone.feeTnd) } });

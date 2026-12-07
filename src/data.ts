@@ -28,7 +28,8 @@ export type Product = {
   source: "marcha_direct" | "marketplace";
   supplier: { id: string; name: string; status: string } | null;
   availableQuantity: number;
-  availability: "in_stock" | "out_of_stock";
+  lowStockAt: number;
+  availability: "in_stock" | "low_stock" | "out_of_stock";
   note: string;
 };
 

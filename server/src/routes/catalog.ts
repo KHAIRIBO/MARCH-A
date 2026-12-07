@@ -41,7 +41,7 @@ type ProductRow = {
   updatedAt: string;
   category: { id: string; name: string; slug: string; parentId: string | null; isVisible: boolean } | null;
   supplier: { id: string; name: string; status: string } | null;
-  inventory: { id: string; quantity: number; reservedQty: number } | null;
+  inventory: { id: string; quantity: number; reservedQty: number; lowStockAt: number } | null;
   images: { id: string; url: string; altText: string | null; sortOrder: number }[];
 };
 
@@ -104,7 +104,8 @@ export function mapProduct(product: ProductRow, promotions: PromotionRecord[] = 
     status: product.status,
     isFeatured: product.isFeatured,
     availableQuantity,
-    availability: availableQuantity > 0 ? "in_stock" : "out_of_stock",
+    lowStockAt: Number(product.inventory?.lowStockAt ?? 0),
+    availability: availableQuantity === 0 ? "out_of_stock" : availableQuantity <= Number(product.inventory?.lowStockAt ?? 0) ? "low_stock" : "in_stock",
     images: product.images ?? [],
     createdAt: product.createdAt,
     updatedAt: product.updatedAt,
@@ -162,7 +163,7 @@ router.get("/products", async (request, response) => {
   if (supplierError) throw new Error(`Could not load approved suppliers: ${supplierError.message}`);
   const supplierIds = (approvedSuppliers ?? []).map((supplier) => supplier.id as string);
   let requestQuery = supabase.from("Product")
-    .select("*, category:Category(id,name,slug,parentId,isVisible), supplier:Supplier(id,name,status), inventory:Inventory(id,quantity,reservedQty), images:ProductImage(id,url,altText,sortOrder)")
+    .select("*, category:Category(id,name,slug,parentId,isVisible), supplier:Supplier(id,name,status), inventory:Inventory(id,quantity,reservedQty,lowStockAt), images:ProductImage(id,url,altText,sortOrder)")
     .eq("status", "published")
     .eq("imageStatus", "verified")
     .eq("priceStatus", "verified")
@@ -238,7 +239,7 @@ router.get("/products/:idOrSlug", async (request, response) => {
   const idOrSlug = z.string().min(1).max(160).parse(request.params.idOrSlug);
   const [{ data, error }, promotions] = await Promise.all([
     supabase.from("Product")
-      .select("*, category:Category(id,name,slug,parentId,isVisible), supplier:Supplier(id,name,status), inventory:Inventory(id,quantity,reservedQty), images:ProductImage(id,url,altText,sortOrder)")
+      .select("*, category:Category(id,name,slug,parentId,isVisible), supplier:Supplier(id,name,status), inventory:Inventory(id,quantity,reservedQty,lowStockAt), images:ProductImage(id,url,altText,sortOrder)")
       .or(`id.eq.${idOrSlug},slug.eq.${idOrSlug}`)
       .eq("status", "published")
       .eq("imageStatus", "verified")

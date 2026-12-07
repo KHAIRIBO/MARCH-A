@@ -1,11 +1,10 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
   ChevronDown,
-  Clock3,
   Eye,
   EyeOff,
   Heart,
@@ -26,6 +25,7 @@ import {
   Truck,
   UserRound,
   X,
+  ZoomIn,
 } from "lucide-react";
 import { ApiError, apiRequest, fetchCategories, fetchProducts, fetchPromotions, mapProduct, type ApiProduct } from "./api";
 import { formatPrice, type Category, type Product, type PromotionCampaign } from "./data";
@@ -59,7 +59,7 @@ type CustomerOrder = {
   deliveryFeeTnd: number;
   totalTnd: number;
 };
-type CartContextValue = { addToCart: (product: Product) => void; quantities: Record<string, number> };
+type CartContextValue = { addToCart: (product: Product, quantity?: number) => void; quantities: Record<string, number> };
 
 const LanguageContext = createContext<LanguageContextValue | null>(null);
 const CartContext = createContext<CartContextValue | null>(null);
@@ -156,6 +156,8 @@ function App() {
   const [totalPages, setTotalPages] = useState(1);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
+  const [headerSearchOpen, setHeaderSearchOpen] = useState(false);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
   const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
   const [cartLines, setCartLines] = useState<CartLine[]>(readCartLines);
   const [cartProducts, setCartProducts] = useState<Record<string, Product>>({});
@@ -330,6 +332,13 @@ function App() {
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
 
+  useEffect(() => {
+    const handleScroll = () => setHeaderScrolled(window.scrollY > 12);
+    handleScroll();
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
+  }, []);
+
   const navigate = (nextView: View, path: string) => {
     window.history.pushState({}, "", path);
     setView(nextView);
@@ -367,13 +376,13 @@ function App() {
     );
   };
 
-  const addToCart = (product: Product) => {
-    if (product.availability !== "in_stock" || product.availableQuantity < product.minOrderQty) {
+  const addToCart = (product: Product, quantity: number = product.minOrderQty) => {
+    if (product.availability === "out_of_stock" || product.availableQuantity < quantity) {
       setCartNotice(t("Ce produit n'est pas disponible en quantité suffisante."));
       return;
     }
     const existing = cartLines.find((line) => line.productId === product.id);
-    if (existing && existing.quantity + product.minOrderQty > product.availableQuantity) {
+    if (existing && existing.quantity + quantity > product.availableQuantity) {
       setCartNotice(t("La quantité disponible pour ce produit est déjà dans votre panier."));
       return;
     }
@@ -382,9 +391,9 @@ function App() {
       const line = current.find((item) => item.productId === product.id);
       return line
         ? current.map((item) => item.productId === product.id
-          ? { ...item, quantity: item.quantity + product.minOrderQty }
+          ? { ...item, quantity: item.quantity + quantity }
           : item)
-        : [...current, { productId: product.id, quantity: product.minOrderQty }];
+        : [...current, { productId: product.id, quantity }];
     });
     setCartNotice(t("Produit ajouté au panier."));
   };
@@ -447,7 +456,7 @@ function App() {
         <span className="announcement-detail">{t("Catalogue alimenté par les produits publiés.")}</span>
       </div>
 
-      <header className="site-header">
+      <header className={`site-header ${headerScrolled ? "site-header-scrolled" : ""}`}>
         <div className="header-inner">
           <button className="mobile-menu-button icon-button" onClick={() => setMobileMenuOpen(!mobileMenuOpen)} aria-label={t(mobileMenuOpen ? "Fermer le menu" : "Ouvrir le menu")} aria-expanded={mobileMenuOpen}>
             {mobileMenuOpen ? <X size={21} /> : <Menu size={21} />}
@@ -464,8 +473,19 @@ function App() {
             <button className={view === "favorites" ? "nav-link active" : "nav-link"} onClick={() => navigate("favorites", "/favoris")}>{t("Mes favoris")}</button>
           </nav>
           <div className="header-actions">
+            <form className={`header-search-form ${headerSearchOpen ? "header-search-open" : ""}`} onSubmit={(event) => { event.preventDefault(); setHeaderSearchOpen(false); showCatalog(); }}>
+              {headerSearchOpen && <input
+                autoFocus
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onBlur={() => { if (!search.trim()) setHeaderSearchOpen(false); }}
+                onKeyDown={(event) => { if (event.key === "Escape") { setHeaderSearchOpen(false); } }}
+                placeholder={t("Rechercher un produit...")}
+                aria-label={t("Rechercher un produit")}
+              />}
+              <button type={headerSearchOpen ? "submit" : "button"} className="header-search" onClick={() => { if (!headerSearchOpen) setHeaderSearchOpen(true); }} aria-label={t("Rechercher un produit")}><Search size={18} /></button>
+            </form>
             <button className="language-switch" onClick={toggleLanguage} aria-label={t(language === "fr" ? "Switch to Arabic" : "Switch to French")} lang={language === "fr" ? "ar" : "fr"}>{language === "fr" ? "العربية" : "Français"}</button>
-            <button className="header-search" onClick={() => showCatalog()} aria-label={t("Rechercher un produit")}><Search size={18} /></button>
             <button className="header-favorites" onClick={() => navigate("favorites", "/favoris")} aria-label={`${t("Mes favoris")}, ${favoriteIds.length} ${t("produit(s)")}`}><Heart size={18} /><span>{favoriteIds.length}</span></button>
             <button className="header-account" onClick={() => navigate("account", "/compte")} aria-label={t("Mon compte")}><UserRound size={17} /></button>
             <button className="header-cart" onClick={() => navigate("cart", "/panier")} aria-label={`${t("Panier")}, ${cartLines.length} ${t("produit(s)")}`}><ShoppingCart size={18} /><span>{cartLines.length}</span></button>
@@ -473,7 +493,7 @@ function App() {
         </div>
       </header>
 
-      <main>
+      <main key={view}>
         {cartNotice && <p className="cart-notice" role="status">{cartNotice}</p>}
         {catalogError && <p className="api-alert" role="alert">{t("Impossible de charger le catalogue depuis le serveur.")} {catalogError}</p>}
         {view === "home" && promotionsError && <p className="api-alert" role="alert">{t("Impossible de charger les promotions depuis le serveur.")} {promotionsError}</p>}
@@ -730,6 +750,21 @@ function AccountPage() {
   );
 }
 
+function Reveal({ children, className = "", id }: { children: ReactNode; className?: string; id?: string }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) { setVisible(true); observer.disconnect(); }
+    }, { threshold: 0.15 });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return <div ref={ref} id={id} className={`reveal ${visible ? "reveal-visible" : ""} ${className}`}>{children}</div>;
+}
+
 function HomePage({
   categories,
   products,
@@ -761,8 +796,24 @@ function HomePage({
     ? products.filter((product) => `${product.name} ${product.category} ${product.sku ?? ""} ${t(product.name)} ${t(product.category)}`.toLocaleLowerCase(locale).includes(search.trim().toLocaleLowerCase(locale))).slice(0, 4)
     : [];
 
+  const [popupPromotion, setPopupPromotion] = useState<PromotionCampaign | null>(null);
+  useEffect(() => {
+    if (!promotions.length) return;
+    let alreadyShown = false;
+    try { alreadyShown = window.sessionStorage.getItem("marcheo-promo-popup-shown") === "1"; } catch { /* storage unavailable */ }
+    if (alreadyShown) return;
+    const candidate = promotions.find((promotion) => promotion.isFeatured) ?? promotions[0];
+    const timer = window.setTimeout(() => setPopupPromotion(candidate), 900);
+    return () => window.clearTimeout(timer);
+  }, [promotions]);
+  const dismissPopup = () => {
+    setPopupPromotion(null);
+    try { window.sessionStorage.setItem("marcheo-promo-popup-shown", "1"); } catch { /* storage unavailable */ }
+  };
+
   return (
     <>
+      {popupPromotion && <PromoPopup promotion={popupPromotion} onClose={dismissPopup} onViewPromotions={() => { dismissPopup(); showPromotions(); }} />}
       <section className="hero" id="home">
         <div className="hero-content">
           <div className="hero-kicker"><span className="kicker-line" /> {t("LE MARCHÉ, À PORTÉE DE MAIN")}</div>
@@ -790,7 +841,7 @@ function HomePage({
           <div><span className="eyebrow">{t("La diversité du marché, au même endroit")}</span><h2>{t("Faites votre")} <em>{t("marché.")}</em></h2></div>
           <button className="text-link" onClick={() => showCatalog()}>{t("Toutes les catégories")} <ArrowRight size={16} /></button>
         </div>
-        <div className="category-grid">
+        <Reveal className="category-grid">
           {categories.map((category, index) => (
             <button className={`category-card category-card-${index + 1}`} key={category.id} onClick={() => showCatalog(category.name)}>
               {category.image && <img src={category.image} alt="" loading="lazy" />}
@@ -799,7 +850,7 @@ function HomePage({
               <span className="category-arrow"><ArrowUpRight size={17} /></span>
             </button>
           ))}
-        </div>
+        </Reveal>
         <p className="catalog-disclaimer"><span /> {t("Les catégories et leur nombre de produits proviennent du catalogue publié.")}</p>
       </section>
 
@@ -810,30 +861,30 @@ function HomePage({
           <div><span className="eyebrow">{t("Une sélection multi-catégories")}</span><h2>{t("À découvrir au")} <em>{t("marché.")}</em></h2></div>
           <button className="text-link" onClick={() => showCatalog()}>{t("Tout le catalogue")} <ArrowRight size={16} /></button>
         </div>
-        <div className="product-grid">
+        <Reveal className="product-grid">
           {products.slice(0, 8).map((product) => (
             <ProductCard key={product.id} product={product} onClick={() => openProduct(product)} isFavorite={favoriteIds.includes(product.id)} onFavorite={() => toggleFavorite(product.id)} />
           ))}
           {!loading && products.length === 0 && <p className="catalog-empty-note">{t("Aucun produit publié pour le moment.")}</p>}
           {loading && products.length === 0 && <p className="catalog-empty-note">{t("Chargement des produits…")}</p>}
-        </div>
+        </Reveal>
         <p className="catalog-disclaimer"><span /> {t("Les prix, origines et disponibilités affichés proviennent des fiches publiées.")}</p>
       </section>
 
       <section className="how-section section-pad" id="engagements">
         <div className="section-heading"><div><span className="eyebrow">{t("Simple et pratique")}</span><h2>{t("Votre marché en")} <em>{t("4 étapes.")}</em></h2></div></div>
-        <div className="how-steps">
+        <Reveal className="how-steps">
           <div className="how-step"><span className="step-number">01</span><div className="step-icon"><Search size={18} /></div><h3>{t("Explorez")}</h3><p>{t("Parcourez les catégories et trouvez vos produits.")}</p></div>
           <div className="how-step"><span className="step-number">02</span><div className="step-icon"><ShoppingBasket size={18} /></div><h3>{t("Composez")}</h3><p>{t("Ajoutez vos choix à votre panier, dès l'ouverture des ventes.")}</p></div>
           <div className="how-step"><span className="step-number">03</span><div className="step-icon"><Truck size={18} /></div><h3>{t("Choisissez")}</h3><p>{t("Livraison ou retrait selon les services disponibles dans votre zone.")}</p></div>
           <div className="how-step"><span className="step-number">04</span><div className="step-icon"><PackageCheck size={18} /></div><h3>{t("Recevez")}</h3><p>{t("Suivez votre commande lorsque le service sera opérationnel.")}</p></div>
-        </div>
+        </Reveal>
       </section>
 
-      <section className="marketplace-panels section-pad" id="producteurs">
+      <Reveal className="marketplace-panels section-pad" id="producteurs">
         <article className="marketplace-panel producer-panel"><span className="eyebrow">{t("Producteurs & fournisseurs")}</span><h2>{t("Les savoir-faire d'ici,")}<br /><em>{t("au cœur du marché.")}</em></h2><p>{t("MARCHÉO prévoit de réunir producteurs, artisans et fournisseurs sur une même plateforme. Les partenaires seront présentés après validation.")}</p><a href="#newsletter" className="button button-light">{t("Devenir partenaire")} <ArrowRight size={16} /></a></article>
         <article className="marketplace-panel pro-panel" id="professionnels"><span className="eyebrow eyebrow-light">{t("Restaurants · Hôtels · Cafés")}</span><h2>{t("Votre marché,")}<br /><em>{t("aussi pour les pros.")}</em></h2><p>{t("Simplifiez vos approvisionnements avec une offre multi-fournisseurs pensée pour les professionnels.")}</p><a href="#newsletter" className="button button-light">{t("Découvrir l'offre professionnelle")} <ArrowRight size={16} /></a></article>
-      </section>
+      </Reveal>
     </>
   );
 }
@@ -853,6 +904,42 @@ function PromotionCountdown({ endAt }: { endAt: string | null }) {
   const minutes = Math.floor((secondsLeft % 3600) / 60);
   const seconds = secondsLeft % 60;
   return <span className="promotion-countdown">{secondsLeft === 0 ? t("Offre terminée") : `${t("Se termine dans")} ${days ? `${days} ${t("j")} ` : ""}${String(hours).padStart(2, "0")} h ${String(minutes).padStart(2, "0")} min ${String(seconds).padStart(2, "0")} s`}</span>;
+}
+
+function PromoPopup({
+  promotion,
+  onClose,
+  onViewPromotions,
+}: {
+  promotion: PromotionCampaign;
+  onClose: () => void;
+  onViewPromotions: () => void;
+}) {
+  const { t } = useLanguage();
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [onClose]);
+  const discount = promotion.discountType === "percentage"
+    ? `-${promotion.discountValue}%`
+    : `-${formatPrice(promotion.discountValue)}`;
+  return (
+    <div className="promo-popup-backdrop" role="presentation" onClick={onClose}>
+      <div className="promo-popup" role="dialog" aria-modal="true" aria-labelledby="promo-popup-title" onClick={(event) => event.stopPropagation()}>
+        <button type="button" className="promo-popup-close" aria-label={t("Fermer")} onClick={onClose}><X size={18} /></button>
+        {promotion.bannerImageUrl && <div className="promo-popup-image"><img src={promotion.bannerImageUrl} alt="" /></div>}
+        <div className="promo-popup-body">
+          <span className="promo-popup-badge">{discount}</span>
+          <span className="eyebrow">{t("Offre MARCHÉO")}</span>
+          <h3 id="promo-popup-title">{t(promotion.title)}</h3>
+          {promotion.description.trim() && <p>{t(promotion.description)}</p>}
+          <PromotionCountdown endAt={promotion.endAt} />
+          <button type="button" className="button button-dark" onClick={onViewPromotions}>{t("Voir l'offre")} <ArrowRight size={16} /></button>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function PromotionCampaignCard({
@@ -912,9 +999,9 @@ function PromotionHighlights({
         <div><span className="eyebrow">{t("Sélection temporaire")}</span><h2>{t("Les offres du")} <em>{t("marché.")}</em></h2></div>
         <button className="text-link" onClick={showPromotions}>{t("Toutes les promotions")} <ArrowRight size={16} /></button>
       </div>
-      <div className="promotion-campaign-list">
+      <Reveal className="promotion-campaign-list">
         {promotions.slice(0, 2).map((promotion) => <PromotionCampaignCard key={promotion.id} promotion={promotion} openProduct={openProduct} favoriteIds={favoriteIds} toggleFavorite={toggleFavorite} productLimit={4} />)}
-      </div>
+      </Reveal>
     </section>
   );
 }
@@ -993,6 +1080,7 @@ function CatalogPage({
   toggleFavorite: (productId: string) => void;
 }) {
   const { t } = useLanguage();
+  const [filtersOpen, setFiltersOpen] = useState(false);
 
   return (
     <section className="catalog-page">
@@ -1000,12 +1088,14 @@ function CatalogPage({
       <div className="catalog-title"><div><span className="eyebrow">{t("Catalogue multi-catégories")}</span><h1>{t("Tous les")} <em>{t("produits.")}</em></h1></div><p>{t("Parcourez les produits publiés, leurs prix, leurs unités et leurs informations de provenance.")}</p></div>
       <div className="catalog-toolbar">
         <div className="catalog-search"><Search size={17} /><label className="visually-hidden" htmlFor="catalog-search">{t("Rechercher dans les produits")}</label><input id="catalog-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Rechercher un produit...")} /><button onClick={() => setSearch("")} aria-label={t("Effacer la recherche")}>{search && <X size={16} />}</button></div>
+        <button type="button" className="mobile-filter-toggle" onClick={() => setFiltersOpen(!filtersOpen)} aria-expanded={filtersOpen}><SlidersHorizontal size={14} /> {t("Filtres")}</button>
         <label className="sort-control"><SlidersHorizontal size={15} /><span className="visually-hidden">{t("Trier les produits")}</span><select value={sortOrder} onChange={(event) => setSortOrder(event.target.value as "relevance" | "name" | "price" | "newest")}><option value="relevance">{t("Pertinence")}</option><option value="newest">{t("Nouveautés")}</option><option value="name">{t("Nom")}</option><option value="price">{t("Prix croissant")}</option></select></label>
       </div>
-      <div className="catalog-filters">
+      <div className={`catalog-filters ${filtersOpen ? "catalog-filters-open" : ""}`}>
         <label>{t("Prix minimum")}<input type="number" min="0" step="0.001" value={minPrice} onChange={(event) => setMinPrice(event.target.value)} /></label>
         <label>{t("Prix maximum")}<input type="number" min={minPrice || "0"} step="0.001" value={maxPrice} onChange={(event) => setMaxPrice(event.target.value)} /></label>
         <label className="promotions-filter"><input type="checkbox" checked={promotionsOnly} onChange={(event) => setPromotionsOnly(event.target.checked)} /> {t("Promotions uniquement")}</label>
+        <button type="button" className="mobile-filter-close" onClick={() => setFiltersOpen(false)}>{t("Appliquer")}</button>
       </div>
       <div className="catalog-body">
         <aside className="category-sidebar" aria-label={t("Filtrer par catégorie")}>
@@ -1019,8 +1109,14 @@ function CatalogPage({
             <div className="product-grid catalog-product-grid">
               {filteredProducts.map((product) => <ProductCard key={product.id} product={product} onClick={() => openProduct(product)} isFavorite={favoriteIds.includes(product.id)} onFavorite={() => toggleFavorite(product.id)} />)}
             </div>
+          ) : loading ? (
+            <div className="product-grid catalog-product-grid" aria-hidden="true">
+              {Array.from({ length: 8 }).map((_, index) => (
+                <div className="product-card-skeleton" key={index}><div className="skeleton-image" /><div className="skeleton-line skeleton-line-wide" /><div className="skeleton-line skeleton-line-narrow" /></div>
+              ))}
+            </div>
           ) : (
-            <div className="empty-results"><Search size={24} /><h2>{t(loading ? "Chargement des produits…" : "Aucun produit trouvé.")}</h2><p>{t(loading ? "Les produits publiés apparaîtront ici." : "Essayez un autre mot-clé ou explorez l'ensemble du marché.")}</p>{!loading && <button className="button button-dark" onClick={() => { setSearch(""); setActiveCategory("Tout"); }}>{t("Voir tout le marché")} <ArrowRight size={16} /></button>}</div>
+            <div className="empty-results"><Search size={24} /><h2>{t("Aucun produit trouvé.")}</h2><p>{t("Essayez un autre mot-clé ou explorez l'ensemble du marché.")}</p><button className="button button-dark" onClick={() => { setSearch(""); setActiveCategory("Tout"); }}>{t("Voir tout le marché")} <ArrowRight size={16} /></button></div>
           )}
           {hasMore && <button className="button button-dark catalog-load-more" onClick={onLoadMore} disabled={loading}>{t(loading ? "Chargement…" : "Afficher plus de produits")}</button>}
           <p className="catalog-disclaimer"><span /> {t("Seuls les produits publiés et les fournisseurs approuvés sont affichés.")}</p>
@@ -1028,6 +1124,12 @@ function CatalogPage({
       </div>
     </section>
   );
+}
+
+function availabilityLabel(availability: Product["availability"]): string {
+  if (availability === "out_of_stock") return "Rupture de stock";
+  if (availability === "low_stock") return "Stock limité";
+  return "En stock";
 }
 
 function ProductCard({
@@ -1043,29 +1145,64 @@ function ProductCard({
 }) {
   const { t } = useLanguage();
   const { addToCart, quantities } = useCart();
-  const canOrder = product.availability === "in_stock" && product.availableQuantity >= product.minOrderQty;
+  const canOrder = product.availability !== "out_of_stock" && product.availableQuantity >= product.minOrderQty;
   return (
     <article className="product-card">
-      <button className="product-image-button" onClick={onClick} aria-label={`${t("Voir le produit")} ${t(product.name)}`}>
-        <ProductPhoto src={product.image} alt={t(product.name)} />
-        <span className="product-badge">{t(product.category)}</span>
-        {product.promotion && <span className="product-sale-badge">-{product.promotion.discountType === "percentage" ? `${product.promotion.discountValue}%` : formatPrice(product.promotion.discountValue)}</span>}
-        <span className="product-quick-view">{t("Voir le produit")} <ArrowUpRight size={14} /></span>
-      </button>
-      <div className="product-card-meta"><span>{t(product.source === "marcha_direct" ? "MARCHÉO DIRECT" : "PARTENAIRE")}</span>{onFavorite && <button className={isFavorite ? "favorite-button is-favorite" : "favorite-button"} aria-label={`${t(isFavorite ? "Retirer" : "Ajouter")} ${t(product.name)} ${t(isFavorite ? "des favoris" : "aux favoris")}`} aria-pressed={isFavorite} onClick={onFavorite}><Heart size={17} fill={isFavorite ? "currentColor" : "none"} /></button>}</div>
-      <button className="product-name" onClick={onClick}>{t(product.name)}</button>
-      <div className="product-card-bottom"><span className="product-price">{formatPrice(product.price)}{product.discount > 0 && <del>{formatPrice(product.regularPrice)}</del>}</span><span className="product-unit">{t(product.unit)}</span></div>
-      <p className={`product-availability ${product.availability === "out_of_stock" ? "out-of-stock" : ""}`}><span /> {t(product.availability === "in_stock" ? "Disponible" : "Indisponible")}</p>
-      <button
-        className="product-add-button"
-        disabled={!canOrder}
-        title={t(canOrder ? "Ajouter au panier" : "Produit indisponible")}
-        onClick={() => addToCart(product)}
-      >
-        <ShoppingBasket size={14} />
-        {t(canOrder ? quantities[product.id] ? "Ajouter encore" : "Ajouter au panier" : "Indisponible")}
-      </button>
+      <div className="product-image-wrap">
+        <button className="product-image-button" onClick={onClick} aria-label={`${t("Voir le produit")} ${t(product.name)}`}>
+          <ProductPhoto src={product.image} alt={t(product.name)} />
+          <span className="product-badge">{t(product.category)}</span>
+          {product.promotion && <span className="product-sale-badge">-{product.promotion.discountType === "percentage" ? `${product.promotion.discountValue}%` : formatPrice(product.promotion.discountValue)}</span>}
+        </button>
+        {onFavorite && <button className={isFavorite ? "favorite-button is-favorite" : "favorite-button"} aria-label={`${t(isFavorite ? "Retirer" : "Ajouter")} ${t(product.name)} ${t(isFavorite ? "des favoris" : "aux favoris")}`} aria-pressed={isFavorite} onClick={onFavorite}><Heart size={16} fill={isFavorite ? "currentColor" : "none"} /></button>}
+      </div>
+      <div className="product-card-body">
+        <span className="product-source-label">{t(product.source === "marcha_direct" ? "MARCHÉO DIRECT" : "PARTENAIRE")}</span>
+        <button className="product-name" onClick={onClick}>{t(product.name)}</button>
+        <div className="product-card-bottom"><span className="product-price">{formatPrice(product.price)}{product.discount > 0 && <del>{formatPrice(product.regularPrice)}</del>}</span><span className="product-unit">{t(product.unit)}</span></div>
+        <p className={`product-availability availability-${product.availability}`}><span /> {t(availabilityLabel(product.availability))}</p>
+        <button
+          className="product-add-button"
+          disabled={!canOrder}
+          title={t(canOrder ? "Ajouter au panier" : "Produit en rupture de stock")}
+          onClick={() => addToCart(product)}
+        >
+          <ShoppingBasket size={14} />
+          {t(canOrder ? quantities[product.id] ? "Ajouter encore" : "Ajouter au panier" : "Rupture de stock")}
+        </button>
+      </div>
     </article>
+  );
+}
+
+function ProductGallery({ images, name }: { images: Product["images"]; name: string }) {
+  const { t } = useLanguage();
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const sorted = useMemo(() => [...images].sort((a, b) => a.sortOrder - b.sortOrder), [images]);
+  const activeUrl = sorted[activeIndex]?.url ?? "";
+  return (
+    <div className="product-gallery">
+      <button type="button" className="product-gallery-main" onClick={() => activeUrl && setLightboxOpen(true)} aria-label={t("Agrandir la photo")}>
+        <ProductPhoto src={activeUrl} alt={name} />
+        {activeUrl && <span className="gallery-zoom-hint"><ZoomIn size={15} /> {t("Agrandir")}</span>}
+      </button>
+      {sorted.length > 1 && (
+        <div className="product-gallery-thumbs">
+          {sorted.map((image, index) => (
+            <button type="button" key={image.id} className={index === activeIndex ? "gallery-thumb active" : "gallery-thumb"} onClick={() => setActiveIndex(index)} aria-label={`${t("Photo")} ${index + 1}`}>
+              <img src={image.url} alt="" />
+            </button>
+          ))}
+        </div>
+      )}
+      {lightboxOpen && activeUrl && (
+        <div className="gallery-lightbox" role="dialog" aria-modal="true" aria-label={t("Photo du produit en plein écran")} onClick={() => setLightboxOpen(false)}>
+          <button type="button" className="gallery-lightbox-close" aria-label={t("Fermer")} onClick={() => setLightboxOpen(false)}><X size={22} /></button>
+          <img src={activeUrl} alt={name} onClick={(event) => event.stopPropagation()} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -1086,33 +1223,39 @@ function ProductPage({
 }) {
   const { t } = useLanguage();
   const { addToCart, quantities } = useCart();
-  const canOrder = product.availability === "in_stock" && product.availableQuantity >= product.minOrderQty;
+  const canOrder = product.availability !== "out_of_stock" && product.availableQuantity >= product.minOrderQty;
+  const [quantity, setQuantity] = useState(product.minOrderQty);
+  useEffect(() => { setQuantity(product.minOrderQty); }, [product.id, product.minOrderQty]);
+  const atMaxQuantity = quantity + product.minOrderQty > product.availableQuantity;
   return (
     <section className="product-page">
       <div className="product-page-topline">
         <button className="back-link" onClick={() => showCatalog(product.category)}><ArrowLeft size={15} /> {t("Retour aux produits")}</button>
-        <span>MARCHÉO <i /> {t("FICHE PRODUIT")}</span>
+        <span className="product-breadcrumb">{t("Accueil")} <i /> {t(product.category)} <i /> {t(product.name)}</span>
       </div>
       <div className="product-detail-layout">
-        <div className="product-detail-image">
-          <ProductPhoto src={product.image} alt={product.name} />
-          <span className="detail-image-label">{t(product.source === "marcha_direct" ? "MARCHÉO DIRECT" : "PARTENAIRE")}</span>
-        </div>
+        <ProductGallery images={product.images} name={t(product.name)} />
         <div className="product-detail-copy">
           <span className="eyebrow">{t(product.category)}</span>
           <h1>{t(product.name)}</h1>
-          <div className="detail-price"><strong>{formatPrice(product.price)}</strong>{product.discount > 0 && <del>{formatPrice(product.regularPrice)}</del>}<span>{t(product.unit)}</span></div>
+          <div className="detail-price"><strong>{formatPrice(product.price)}</strong>{product.discount > 0 && <del>{formatPrice(product.regularPrice)}</del>}<span>/ {t(product.unit)}</span></div>
           {product.description.trim() && <p className="detail-description">{t(product.description)}</p>}
+          <p className={`detail-availability-badge availability-${product.availability}`}><span /> {t(availabilityLabel(product.availability))}</p>
+          {canOrder && (
+            <div className="quantity-selector" role="group" aria-label={t("Quantité")}>
+              <button type="button" onClick={() => setQuantity((current) => Math.max(product.minOrderQty, current - product.minOrderQty))} disabled={quantity <= product.minOrderQty} aria-label={t("Diminuer la quantité")}>−</button>
+              <span>{quantity} {t(product.unit)}</span>
+              <button type="button" onClick={() => setQuantity((current) => Math.min(product.availableQuantity, current + product.minOrderQty))} disabled={atMaxQuantity} aria-label={t("Augmenter la quantité")}>+</button>
+            </div>
+          )}
+          <div className="product-detail-actions"><button className="button button-dark product-unavailable" disabled={!canOrder} onClick={() => addToCart(product, quantity)}><ShoppingBasket size={16} /> {t(canOrder ? quantities[product.id] ? "Ajouter encore au panier" : "Ajouter au panier" : "Rupture de stock")}</button><button className={favoriteIds.includes(product.id) ? "detail-favorite is-favorite" : "detail-favorite"} aria-label={t(favoriteIds.includes(product.id) ? "Retirer des favoris" : "Ajouter aux favoris")} aria-pressed={favoriteIds.includes(product.id)} onClick={() => toggleFavorite(product.id)}><Heart size={18} fill={favoriteIds.includes(product.id) ? "currentColor" : "none"} /></button></div>
           {product.origin && <div className="detail-origin-box"><MapPin size={17} /><div><span>{t("ORIGINE")}</span><strong>{t(product.origin)}</strong></div></div>}
-          <div className="detail-status-box"><Clock3 size={17} /><div><strong>{t(product.availability === "in_stock" ? "Disponible" : "Indisponible")}</strong><span>{t("Disponibilité indiquée à partir du stock enregistré.")}</span></div></div>
-          <div className="product-detail-actions"><button className="button button-dark product-unavailable" disabled={!canOrder} onClick={() => addToCart(product)}><ShoppingBasket size={16} /> {t(canOrder ? quantities[product.id] ? "Ajouter encore au panier" : "Ajouter au panier" : "Indisponible")}</button><button className={favoriteIds.includes(product.id) ? "detail-favorite is-favorite" : "detail-favorite"} aria-label={t(favoriteIds.includes(product.id) ? "Retirer des favoris" : "Ajouter aux favoris")} aria-pressed={favoriteIds.includes(product.id)} onClick={() => toggleFavorite(product.id)}><Heart size={18} fill={favoriteIds.includes(product.id) ? "currentColor" : "none"} /></button></div>
           <span className="product-page-note"><ShieldCheck size={14} /> {t("Produit publié dans le catalogue MARCHÉO.")}</span>
         </div>
       </div>
       <div className="product-information">
-        {product.origin && <article><span>{t("01 / PROVENANCE")}</span><h2>{t("Origine du produit")}</h2><p>{t(product.origin)}</p></article>}
-        <article><span>{t("02 / QUALITÉ")}</span><h2>{t("Informations confirmées")}</h2><p>{t("Les informations de conservation et de fraîcheur ne sont pas encore disponibles.")}</p></article>
-        <article><span>{t("03 / FORMAT")}</span><h2>{t("Prix et unité")}</h2><p>{product.packageSize ? `${t("Format")}: ${t(product.packageSize)} · ` : ""}{formatPrice(product.price)} / {t(product.unit)}</p></article>
+        {product.origin && <article><span>{t("PROVENANCE")}</span><h2>{t("Origine du produit")}</h2><p>{t(product.origin)}</p></article>}
+        <article><span>{t("FORMAT")}</span><h2>{t("Prix et unité")}</h2><p>{product.packageSize ? `${t("Format")}: ${t(product.packageSize)} · ` : ""}{formatPrice(product.price)} / {t(product.unit)}</p></article>
       </div>
       {relatedProducts.length > 0 && (
         <section className="related-products">
@@ -1144,9 +1287,9 @@ function FavoritesPage({
       <div className="catalog-topline"><span>{t("VOTRE SÉLECTION")}</span><span>MARCHÉO <i /> {t("FAVORIS")}</span></div>
       <div className="catalog-title"><div><span className="eyebrow">{t("À retrouver facilement")}</span><h1>{t("Mes")} <em>{t("favoris.")}</em></h1></div><p>{t("Vos favoris sont conservés dans cette session. Aucun compte n'est requis.")}</p></div>
       {favorites.length ? (
-        <div className="product-grid utility-product-grid">
+        <Reveal className="product-grid utility-product-grid">
           {favorites.map((product) => <ProductCard key={product.id} product={product} onClick={() => openProduct(product)} isFavorite onFavorite={() => toggleFavorite(product.id)} />)}
-        </div>
+        </Reveal>
       ) : (
         <div className="empty-results"><Heart size={25} /><h2>{t("Votre sélection est vide.")}</h2><p>{t("Ajoutez des produits aux favoris pour les retrouver ici.")}</p><button className="button button-dark" onClick={() => showCatalog()}>{t("Parcourir les produits")} <ArrowRight size={16} /></button></div>
       )}
@@ -1277,7 +1420,7 @@ function CartPage({
     const invalidLine = lines.find((line) => {
       const product = products[line.productId];
       return !product ||
-        product.availability !== "in_stock" ||
+        product.availability === "out_of_stock" ||
         line.quantity < product.minOrderQty ||
         line.quantity > product.availableQuantity;
     });
@@ -1340,7 +1483,7 @@ function CartPage({
                           <span className="eyebrow">{t(product.category)}</span>
                           <h3>{t(product.name)}</h3>
                           <span className="cart-unit-price">{formatPrice(product.price)}{product.discount > 0 && <del>{formatPrice(product.regularPrice)}</del>} / {t(product.unit)}</span>
-                          <small>{t(product.availability === "in_stock" ? "Disponibilité à confirmer lors de la commande." : "Ce produit est actuellement épuisé.")}</small>
+                          <small>{t(product.availability === "out_of_stock" ? "Ce produit est actuellement épuisé." : "Disponibilité à confirmer lors de la commande.")}</small>
                         </>
                       ) : productErrors[line.productId] ? (
                         <><h3>{t("Produit impossible à charger")}</h3><button className="cart-retry" type="button" onClick={() => onRetryProduct(line.productId)}>{t("Réessayer")}</button><small>{productErrors[line.productId]}</small></>
