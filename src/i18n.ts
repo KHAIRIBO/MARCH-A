@@ -258,6 +258,7 @@ const tunisianArabic: Record<string, string> = {
     "صورة للتجربة. المنتوج والأصل والتوفّر يلزمهم تأكيد.",
   "En stock": "موجود",
   "Rupture de stock": "ما فماش",
+  "Nouveau": "جديد",
   "Produit en rupture de stock": "المنتوج ما فماش",
 };
 

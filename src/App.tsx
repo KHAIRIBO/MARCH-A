@@ -713,10 +713,33 @@ function AccountPage() {
 
   if (user) {
     return (
-      <section className="utility-page">
+      <section className="utility-page profile-page">
         <div className="catalog-topline"><span>{t("VOTRE ESPACE MARCHÉO")}</span><span>{user.email}</span></div>
-        <div className="catalog-title"><div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div><button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button></div>
-        <section className="admin-panel"><h2>{t("Historique des commandes")}</h2>{orders.length ? orders.map((order) => <p className="admin-list-row" key={order.id}><span>{order.orderNumber} · {new Date(order.createdAt).toLocaleDateString("fr-TN")} · {t(order.status)}</span><strong>{formatPrice(order.totalTnd)}</strong></p>) : <p>{t("Aucune commande enregistrée.")}</p>}</section>
+        <div className="catalog-title">
+          <div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div>
+          <button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button>
+        </div>
+        <div className="profile-grid">
+          <section className="profile-panel">
+            <h2>{t("Historique des commandes")}</h2>
+            {orders.length ? (
+              <div className="order-history-list">
+                {orders.map((order) => (
+                  <article className="order-history-row" key={order.id}>
+                    <div><span className="order-number">{order.orderNumber}</span><span className="order-date">{new Date(order.createdAt).toLocaleDateString("fr-TN", { day: "numeric", month: "long", year: "numeric" })}</span></div>
+                    <span className={`order-status order-status-${order.status}`}>{t(order.status)}</span>
+                    <strong>{formatPrice(order.totalTnd)}</strong>
+                  </article>
+                ))}
+              </div>
+            ) : <p className="profile-empty-note">{t("Aucune commande enregistrée.")}</p>}
+          </section>
+          <section className="profile-panel">
+            <h2>{t("Moyens de paiement")}</h2>
+            <p className="profile-empty-note">{t("Le paiement par carte bancaire n'est pas encore disponible. Toutes les commandes MARCHÉO sont réglées en espèces à la livraison.")}</p>
+            <button className="button button-light" type="button" disabled>{t("Ajouter une carte (bientôt disponible)")}</button>
+          </section>
+        </div>
         {message && <p className="access-message" role="status">{message}</p>}
       </section>
     );
@@ -1146,12 +1169,14 @@ function ProductCard({
   const { t } = useLanguage();
   const { addToCart, quantities } = useCart();
   const canOrder = product.availability !== "out_of_stock" && product.availableQuantity >= product.minOrderQty;
+  const isNew = Date.now() - Date.parse(product.createdAt) < 14 * 24 * 60 * 60 * 1000;
   return (
     <article className="product-card">
       <div className="product-image-wrap">
         <button className="product-image-button" onClick={onClick} aria-label={`${t("Voir le produit")} ${t(product.name)}`}>
           <ProductPhoto src={product.image} alt={t(product.name)} />
           <span className="product-badge">{t(product.category)}</span>
+          {isNew && !product.promotion && <span className="product-new-badge">{t("Nouveau")}</span>}
           {product.promotion && <span className="product-sale-badge">-{product.promotion.discountType === "percentage" ? `${product.promotion.discountValue}%` : formatPrice(product.promotion.discountValue)}</span>}
         </button>
         {onFavorite && <button className={isFavorite ? "favorite-button is-favorite" : "favorite-button"} aria-label={`${t(isFavorite ? "Retirer" : "Ajouter")} ${t(product.name)} ${t(isFavorite ? "des favoris" : "aux favoris")}`} aria-pressed={isFavorite} onClick={onFavorite}><Heart size={16} fill={isFavorite ? "currentColor" : "none"} /></button>}

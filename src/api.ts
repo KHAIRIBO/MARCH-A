@@ -48,6 +48,7 @@ export type ApiProduct = {
   isFeatured: boolean;
   availableQuantity: number;
   lowStockAt: number;
+  createdAt: string;
   availability: Product["availability"];
   images: Product["images"];
 };

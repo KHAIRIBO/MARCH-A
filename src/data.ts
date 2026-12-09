@@ -29,6 +29,7 @@ export type Product = {
   supplier: { id: string; name: string; status: string } | null;
   availableQuantity: number;
   lowStockAt: number;
+  createdAt: string;
   availability: "in_stock" | "low_stock" | "out_of_stock";
   note: string;
 };
