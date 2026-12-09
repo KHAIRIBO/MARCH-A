@@ -1,6 +1,6 @@
-# MARCHÉO
+# MARCHA
 
-MARCHÉO is a French-first food marketplace for Grand Tunis. The storefront uses React/Vite; the API is Node.js/Express and accesses Supabase through its Data API.
+MARCHA is a French-first food marketplace for Grand Tunis. The storefront uses React/Vite; the API is Node.js/Express and accesses Supabase through its Data API.
 
 ## Setup
 
@@ -63,7 +63,7 @@ npm run build
 
 The public catalogue is loaded from published Supabase product records only when the category, price, and image are verified and an image record exists. Admins can manage categories, product details and inventory, and schedule product- or category-targeted promotion campaigns. Only currently active campaigns are shown publicly. Product cards, details, and cart previews use the server's effective price; checkout independently recalculates the non-stacking discount in the `create_customer_order` PostgreSQL function while reserving stock atomically. Zero-stock products display as unavailable and cannot be ordered.
 
-`data/tunisia_products.csv` is the source for a 102-item catalogue. Row-level SKUs, Carrefour Tunisie price references, and source URLs are in `data/tunisia_products_sources.csv` (checked 2026-12-01); prices are time-sensitive and should be rechecked before they are marked verified. The product detail view does not show unverified origin or internal stock/source notes. Every stock quantity is intentionally blank because retailer availability does not establish MARCHÉO's physical count. No product images are bundled or imported: each product remains unavailable publicly until an exact, rights-cleared photo is uploaded and verified.
+`data/tunisia_products.csv` is the source for a 102-item catalogue. Row-level SKUs, Carrefour Tunisie price references, and source URLs are in `data/tunisia_products_sources.csv` (checked 2026-12-01); prices are time-sensitive and should be rechecked before they are marked verified. The product detail view does not show unverified origin or internal stock/source notes. Every stock quantity is intentionally blank because retailer availability does not establish MARCHA's physical count. No product images are bundled or imported: each product remains unavailable publicly until an exact, rights-cleared photo is uploaded and verified.
 
 Admin product, category, and promotion images are converted to WebP and stored in the public Supabase Storage bucket `marcheo-assets`. Only authorized admins can upload through the API. GPS tracking and online payment processing are not integrated.
 

@@ -125,7 +125,7 @@ const productInputSchema = z.object({
     context.addIssue({ code: "custom", path: ["imageUsageRights"], message: "Verified photos need a source and usage-rights confirmation." });
   }
   if (product.imageStatus === "verified" && product.imageUrls.some((url) => !isStoredProductImage(url))) {
-    context.addIssue({ code: "custom", path: ["imageUrls"], message: "Verified photos must be stored in the MARCHÉO product-image bucket." });
+    context.addIssue({ code: "custom", path: ["imageUrls"], message: "Verified photos must be stored in the MARCHA product-image bucket." });
   }
   if (product.priceStatus === "verified" &&
       (!product.priceSourceName || !product.priceSourceUrl || !product.pricePackageSize)) {
@@ -598,7 +598,7 @@ router.post("/products/import-csv", productCsvUpload, async (request, response) 
     const inventoryId = randomUUID();
     const now = new Date().toISOString();
     const description = product.stockIsMissing
-      ? "Import CSV. Stock physique MARCHÉO non renseigné; quantité vendable fixée à 0, sans prétendre à un comptage. Origine et image produit à confirmer avant publication."
+      ? "Import CSV. Stock physique MARCHA non renseigné; quantité vendable fixée à 0, sans prétendre à un comptage. Origine et image produit à confirmer avant publication."
       : "Import CSV. Quantité de stock à vérifier avant publication. Origine et image produit à confirmer.";
     const { error: insertProductError } = await supabase.from("Product").insert({
       id,
@@ -916,7 +916,7 @@ router.post("/products/images/by-sku", productImageUpload, async (request, respo
   if (product.imageStatus !== "verified") {
     const { error: verificationError } = await supabase.from("Product").update({
       imageStatus: "unverified",
-      imageSourceName: "Photo autorisée par MARCHÉO",
+      imageSourceName: "Photo autorisée par MARCHA",
       imageUsageRights: "Droits confirmés par l’administrateur lors de l’import; correspondance visuelle à valider.",
       imageVerifiedAt: null,
       updatedAt: now,
@@ -1177,7 +1177,7 @@ router.post("/products/verify-images", async (request, response) => {
       continue;
     }
     needsReview += 1;
-    errors.push(`${product.id}: lien photo indisponible ou non conforme au stockage MARCHÉO.`);
+    errors.push(`${product.id}: lien photo indisponible ou non conforme au stockage MARCHA.`);
     const { error: updateError } = await supabase.from("Product").update({
       imageStatus: "needs_review",
       imageVerifiedAt: null,

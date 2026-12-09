@@ -121,7 +121,7 @@ function readLocation() {
 function Logo({ inverse = false, onClick }: { inverse?: boolean; onClick?: () => void }) {
   const { t } = useLanguage();
   return (
-    <a className={`brand ${inverse ? "brand-inverse" : ""}`} href="#home" onClick={onClick} aria-label={t("MARCHÉO, accueil")}>
+    <a className={`brand ${inverse ? "brand-inverse" : ""}`} href="#home" onClick={onClick} aria-label={t("MARCHA, accueil")}>
       <img className="brand-image" src="/marcheo-wordmark.jpg" alt="" />
     </a>
   );
@@ -218,12 +218,12 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = language === "ar" ? "ar-TN" : "fr";
     document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
-    document.title = `MARCHÉO — ${t("Tous vos produits. Un seul marché.")}`;
+    document.title = `MARCHA — ${t("Tous vos produits. Un seul marché.")}`;
     const description = document.querySelector('meta[name="description"]');
     if (description) {
       description.setAttribute(
         "content",
-        `MARCHÉO — ${t("Tous vos produits. Un seul marché.")} ${t("Découvrez le concept d'une marketplace alimentaire pensée pour le Grand Tunis.")}`,
+        `MARCHA — ${t("Tous vos produits. Un seul marché.")} ${t("Découvrez le concept d'une marketplace alimentaire pensée pour le Grand Tunis.")}`,
       );
     }
     window.localStorage.setItem("marcheo-language", language);
@@ -606,7 +606,7 @@ function App() {
           <div className="newsletter-icon"><Sparkles size={20} /></div>
           <div className="newsletter-copy">
             <span className="eyebrow">{t("Une place au premier rang")}</span>
-            <h2>{t("Suivez l'ouverture de")} <em>MARCHÉO.</em></h2>
+            <h2>{t("Suivez l'ouverture de")} <em>MARCHA.</em></h2>
             <p>{t("Les inscriptions newsletter seront activées au lancement.")}</p>
           </div>
           <form className="newsletter-form" onSubmit={submitNewsletter}>
@@ -714,7 +714,7 @@ function AccountPage() {
   if (user) {
     return (
       <section className="utility-page profile-page">
-        <div className="catalog-topline"><span>{t("VOTRE ESPACE MARCHÉO")}</span><span>{user.email}</span></div>
+        <div className="catalog-topline"><span>{t("VOTRE ESPACE MARCHA")}</span><span>{user.email}</span></div>
         <div className="catalog-title">
           <div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div>
           <button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button>
@@ -736,7 +736,7 @@ function AccountPage() {
           </section>
           <section className="profile-panel">
             <h2>{t("Moyens de paiement")}</h2>
-            <p className="profile-empty-note">{t("Le paiement par carte bancaire n'est pas encore disponible. Toutes les commandes MARCHÉO sont réglées en espèces à la livraison.")}</p>
+            <p className="profile-empty-note">{t("Le paiement par carte bancaire n'est pas encore disponible. Toutes les commandes MARCHA sont réglées en espèces à la livraison.")}</p>
             <button className="button button-light" type="button" disabled>{t("Ajouter une carte (bientôt disponible)")}</button>
           </section>
         </div>
@@ -747,10 +747,10 @@ function AccountPage() {
 
   return (
     <section className="account-page">
-      <div className="account-intro"><span className="eyebrow">{t("Votre espace MARCHÉO")}</span><h1>{t("Le marché est")}<br /><em>{t("à vous.")}</em></h1><p>{t("Connectez-vous pour consulter votre compte et retrouver vos commandes.")}</p><div className="account-note"><ShieldCheck size={17} /> {t("Vos identifiants sont vérifiés par le serveur MARCHÉO.")}</div></div>
+      <div className="account-intro"><span className="eyebrow">{t("Votre espace MARCHA")}</span><h1>{t("Le marché est")}<br /><em>{t("à vous.")}</em></h1><p>{t("Connectez-vous pour consulter votre compte et retrouver vos commandes.")}</p><div className="account-note"><ShieldCheck size={17} /> {t("Vos identifiants sont vérifiés par le serveur MARCHA.")}</div></div>
       <section className="account-card">
         <div className="access-heading">
-          <span className="eyebrow">{t(formMode === "login" ? "Heureux de vous retrouver" : "Rejoindre MARCHÉO")}</span>
+          <span className="eyebrow">{t(formMode === "login" ? "Heureux de vous retrouver" : "Rejoindre MARCHA")}</span>
           <h2>{t(formMode === "login" ? "Se connecter" : "Créer un compte")}</h2>
           <p>{t(formMode === "login" ? "Entrez vos identifiants pour continuer." : "Créez un compte client pour continuer.")}</p>
         </div>
@@ -905,7 +905,7 @@ function HomePage({
       </section>
 
       <Reveal className="marketplace-panels section-pad" id="producteurs">
-        <article className="marketplace-panel producer-panel"><span className="eyebrow">{t("Producteurs & fournisseurs")}</span><h2>{t("Les savoir-faire d'ici,")}<br /><em>{t("au cœur du marché.")}</em></h2><p>{t("MARCHÉO prévoit de réunir producteurs, artisans et fournisseurs sur une même plateforme. Les partenaires seront présentés après validation.")}</p><a href="#newsletter" className="button button-light">{t("Devenir partenaire")} <ArrowRight size={16} /></a></article>
+        <article className="marketplace-panel producer-panel"><span className="eyebrow">{t("Producteurs & fournisseurs")}</span><h2>{t("Les savoir-faire d'ici,")}<br /><em>{t("au cœur du marché.")}</em></h2><p>{t("MARCHA prévoit de réunir producteurs, artisans et fournisseurs sur une même plateforme. Les partenaires seront présentés après validation.")}</p><a href="#newsletter" className="button button-light">{t("Devenir partenaire")} <ArrowRight size={16} /></a></article>
         <article className="marketplace-panel pro-panel" id="professionnels"><span className="eyebrow eyebrow-light">{t("Restaurants · Hôtels · Cafés")}</span><h2>{t("Votre marché,")}<br /><em>{t("aussi pour les pros.")}</em></h2><p>{t("Simplifiez vos approvisionnements avec une offre multi-fournisseurs pensée pour les professionnels.")}</p><a href="#newsletter" className="button button-light">{t("Découvrir l'offre professionnelle")} <ArrowRight size={16} /></a></article>
       </Reveal>
     </>
@@ -954,7 +954,7 @@ function PromoPopup({
         {promotion.bannerImageUrl && <div className="promo-popup-image"><img src={promotion.bannerImageUrl} alt="" /></div>}
         <div className="promo-popup-body">
           <span className="promo-popup-badge">{discount}</span>
-          <span className="eyebrow">{t("Offre MARCHÉO")}</span>
+          <span className="eyebrow">{t("Offre MARCHA")}</span>
           <h3 id="promo-popup-title">{t(promotion.title)}</h3>
           {promotion.description.trim() && <p>{t(promotion.description)}</p>}
           <PromotionCountdown endAt={promotion.endAt} />
@@ -988,7 +988,7 @@ function PromotionCampaignCard({
       <div className="promotion-campaign-banner">
         {promotion.bannerImageUrl && <img src={promotion.bannerImageUrl} alt="" loading="lazy" />}
         <span className="promotion-discount-badge">{discount}</span>
-        <div className="promotion-campaign-title"><span className="eyebrow eyebrow-light">{t("Offre MARCHÉO")}</span><h3>{t(promotion.title)}</h3></div>
+        <div className="promotion-campaign-title"><span className="eyebrow eyebrow-light">{t("Offre MARCHA")}</span><h3>{t(promotion.title)}</h3></div>
       </div>
       <div className="promotion-campaign-body">
         <div><p>{t(promotion.description)}</p><PromotionCountdown endAt={promotion.endAt} /></div>
@@ -1047,7 +1047,7 @@ function PromotionsPage({
   const { t } = useLanguage();
   return (
     <section className="promotions-page">
-      <div className="catalog-topline"><button className="back-link" onClick={showCatalog}><ArrowLeft size={15} /> {t("Tout le marché")}</button><span>MARCHÉO <i /> {t("OFFRES EN COURS")}</span></div>
+      <div className="catalog-topline"><button className="back-link" onClick={showCatalog}><ArrowLeft size={15} /> {t("Tout le marché")}</button><span>MARCHA <i /> {t("OFFRES EN COURS")}</span></div>
       <div className="catalog-title"><div><span className="eyebrow">{t("Campagnes actives")}</span><h1>{t("Les offres du")} <em>{t("marché.")}</em></h1></div><p>{t("Retrouvez les produits concernés, les prix réduits et la date de fin de chaque campagne.")}</p></div>
       {error && <p className="api-alert" role="alert">{t("Les promotions n’ont pas pu être actualisées.")} {error}</p>}
       {promotions.length ? <div className="promotion-campaign-list">
@@ -1107,7 +1107,7 @@ function CatalogPage({
 
   return (
     <section className="catalog-page">
-      <div className="catalog-topline"><button className="back-link" onClick={goHome}><ArrowLeft size={15} /> {t("Accueil")}</button><span>{t("LE MARCHÉ MARCHÉO")} <i /> {t("GRAND TUNIS")}</span></div>
+      <div className="catalog-topline"><button className="back-link" onClick={goHome}><ArrowLeft size={15} /> {t("Accueil")}</button><span>{t("LE MARCHÉ MARCHA")} <i /> {t("GRAND TUNIS")}</span></div>
       <div className="catalog-title"><div><span className="eyebrow">{t("Catalogue multi-catégories")}</span><h1>{t("Tous les")} <em>{t("produits.")}</em></h1></div><p>{t("Parcourez les produits publiés, leurs prix, leurs unités et leurs informations de provenance.")}</p></div>
       <div className="catalog-toolbar">
         <div className="catalog-search"><Search size={17} /><label className="visually-hidden" htmlFor="catalog-search">{t("Rechercher dans les produits")}</label><input id="catalog-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("Rechercher un produit...")} /><button onClick={() => setSearch("")} aria-label={t("Effacer la recherche")}>{search && <X size={16} />}</button></div>
@@ -1182,7 +1182,7 @@ function ProductCard({
         {onFavorite && <button className={isFavorite ? "favorite-button is-favorite" : "favorite-button"} aria-label={`${t(isFavorite ? "Retirer" : "Ajouter")} ${t(product.name)} ${t(isFavorite ? "des favoris" : "aux favoris")}`} aria-pressed={isFavorite} onClick={onFavorite}><Heart size={16} fill={isFavorite ? "currentColor" : "none"} /></button>}
       </div>
       <div className="product-card-body">
-        <span className="product-source-label">{t(product.source === "marcha_direct" ? "MARCHÉO DIRECT" : "PARTENAIRE")}</span>
+        <span className="product-source-label">{t(product.source === "marcha_direct" ? "MARCHA DIRECT" : "PARTENAIRE")}</span>
         <button className="product-name" onClick={onClick}>{t(product.name)}</button>
         <div className="product-card-bottom"><span className="product-price">{formatPrice(product.price)}{product.discount > 0 && <del>{formatPrice(product.regularPrice)}</del>}</span><span className="product-unit">{t(product.unit)}</span></div>
         <p className={`product-availability availability-${product.availability}`}><span /> {t(availabilityLabel(product.availability))}</p>
@@ -1275,7 +1275,7 @@ function ProductPage({
           )}
           <div className="product-detail-actions"><button className="button button-dark product-unavailable" disabled={!canOrder} onClick={() => addToCart(product, quantity)}><ShoppingBasket size={16} /> {t(canOrder ? quantities[product.id] ? "Ajouter encore au panier" : "Ajouter au panier" : "Rupture de stock")}</button><button className={favoriteIds.includes(product.id) ? "detail-favorite is-favorite" : "detail-favorite"} aria-label={t(favoriteIds.includes(product.id) ? "Retirer des favoris" : "Ajouter aux favoris")} aria-pressed={favoriteIds.includes(product.id)} onClick={() => toggleFavorite(product.id)}><Heart size={18} fill={favoriteIds.includes(product.id) ? "currentColor" : "none"} /></button></div>
           {product.origin && <div className="detail-origin-box"><MapPin size={17} /><div><span>{t("ORIGINE")}</span><strong>{t(product.origin)}</strong></div></div>}
-          <span className="product-page-note"><ShieldCheck size={14} /> {t("Produit publié dans le catalogue MARCHÉO.")}</span>
+          <span className="product-page-note"><ShieldCheck size={14} /> {t("Produit publié dans le catalogue MARCHA.")}</span>
         </div>
       </div>
       <div className="product-information">
@@ -1290,7 +1290,7 @@ function ProductPage({
           </div>
         </section>
       )}
-      <p className="catalog-disclaimer"><span /> {t("Cette fiche reflète les dernières informations publiées par MARCHÉO.")}</p>
+      <p className="catalog-disclaimer"><span /> {t("Cette fiche reflète les dernières informations publiées par MARCHA.")}</p>
     </section>
   );
 }
@@ -1309,7 +1309,7 @@ function FavoritesPage({
   const { t } = useLanguage();
   return (
     <section className="utility-page">
-      <div className="catalog-topline"><span>{t("VOTRE SÉLECTION")}</span><span>MARCHÉO <i /> {t("FAVORIS")}</span></div>
+      <div className="catalog-topline"><span>{t("VOTRE SÉLECTION")}</span><span>MARCHA <i /> {t("FAVORIS")}</span></div>
       <div className="catalog-title"><div><span className="eyebrow">{t("À retrouver facilement")}</span><h1>{t("Mes")} <em>{t("favoris.")}</em></h1></div><p>{t("Vos favoris sont conservés dans cette session. Aucun compte n'est requis.")}</p></div>
       {favorites.length ? (
         <Reveal className="product-grid utility-product-grid">
@@ -1476,7 +1476,7 @@ function CartPage({
   const selectedZone = zones.find((zone) => zone.id === selectedZoneId);
   return (
     <section className="utility-page">
-      <div className="catalog-topline"><span>{t("VOTRE COMMANDE")}</span><span>MARCHÉO <i /> {t("PANIER")}</span></div>
+      <div className="catalog-topline"><span>{t("VOTRE COMMANDE")}</span><span>MARCHA <i /> {t("PANIER")}</span></div>
       <div className="catalog-title"><div><span className="eyebrow">{t("Votre sélection")}</span><h1>{t("Mon")} <em>{t("panier.")}</em></h1></div><p>{t("Vérifiez votre commande et confirmez-la avec paiement à la livraison.")}</p></div>
       {order ? (
         <section className="checkout-success" role="status">
@@ -1622,10 +1622,10 @@ function Footer({ showCatalog, showPromotions, goHome }: { showCatalog: (categor
       <div className="footer-main">
         <div className="footer-brand-column"><Logo inverse onClick={goHome} /><p>{t("Tous vos produits. Un seul marché.")}</p><span className="footer-location"><MapPin size={14} /> {t("Un projet pour le Grand Tunis")}</span></div>
         <div className="footer-column"><span className="footer-heading">{t("Explorer")}</span><button onClick={() => showCatalog()}>{t("Tout le marché")}</button><button onClick={showPromotions}>{t("Promotions")}</button><button onClick={() => showCatalog("Fruits & légumes")}>{t("Fruits & légumes")}</button><button onClick={() => showCatalog("Artisanat local")}>{t("Produits locaux")}</button><button onClick={() => showCatalog("Épicerie")}>{t("Épicerie")}</button></div>
-        <div className="footer-column"><span className="footer-heading">MARCHÉO</span><button onClick={() => goToSection("engagements")}>{t("Comment ça marche")}</button><button onClick={() => goToSection("producteurs")}>{t("Producteurs")}</button><button onClick={() => goToSection("professionnels")}>{t("Espace professionnel")}</button><button onClick={() => goToSection("newsletter")}>{t("Suivre le lancement")}</button></div>
+        <div className="footer-column"><span className="footer-heading">MARCHA</span><button onClick={() => goToSection("engagements")}>{t("Comment ça marche")}</button><button onClick={() => goToSection("producteurs")}>{t("Producteurs")}</button><button onClick={() => goToSection("professionnels")}>{t("Espace professionnel")}</button><button onClick={() => goToSection("newsletter")}>{t("Suivre le lancement")}</button></div>
         <div className="footer-contact"><span className="footer-heading">{t("Informations")}</span><p>{t("Projet en préparation pour le Grand Tunis. Les ventes, la livraison et le support ne sont pas encore activés.")}</p><button className="footer-email" onClick={() => showCatalog()}>{t("Découvrir le catalogue")} <ArrowUpRight size={15} /></button></div>
       </div>
-      <div className="footer-bottom"><span>© {new Date().getFullYear()} MARCHÉO — {t("Concept de marketplace alimentaire.")}</span><span>{t("Une identité pensée pour le marché d'aujourd'hui.")}</span><a href="#home">{t("Retour en haut")} <ArrowUpRight size={13} /></a></div>
+      <div className="footer-bottom"><span>© {new Date().getFullYear()} MARCHA — {t("Concept de marketplace alimentaire.")}</span><span>{t("Une identité pensée pour le marché d'aujourd'hui.")}</span><a href="#home">{t("Retour en haut")} <ArrowUpRight size={13} /></a></div>
     </footer>
   );
 }

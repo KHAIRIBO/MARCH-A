@@ -51,7 +51,7 @@ export async function linkLegacyProfile(authUser: AuthUser): Promise<AppUser> {
     throw new Error(`Could not load account profile: ${lookupError.message}`);
   }
   if (!existing) {
-    throw new HttpError(403, "ACCOUNT_PROFILE_NOT_FOUND", "This account is not registered with MARCHÉO.");
+    throw new HttpError(403, "ACCOUNT_PROFILE_NOT_FOUND", "This account is not registered with MARCHA.");
   }
   if (existing.authUserId === authUser.id) return existing;
   if (existing.authUserId) {

@@ -120,8 +120,8 @@ async function seedProducts(): Promise<void> {
       `Prix de référence Carrefour Tunisie relevé le ${entry.source.checked_at}.`,
       `Source: ${entry.source.source_url}`,
       missingStock
-        ? "Stock physique MARCHÉO non renseigné. La quantité enregistrée à 0 signifie qu’aucun stock vendable n’a été saisi; elle ne représente pas un comptage physique."
-        : "Stock saisi depuis le fichier MARCHÉO; vérifier avant publication.",
+        ? "Stock physique MARCHA non renseigné. La quantité enregistrée à 0 signifie qu’aucun stock vendable n’a été saisi; elle ne représente pas un comptage physique."
+        : "Stock saisi depuis le fichier MARCHA; vérifier avant publication.",
       "Origine détaillée et image produit à confirmer avant publication.",
     ].join(" ");
 

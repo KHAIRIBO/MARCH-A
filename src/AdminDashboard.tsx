@@ -223,7 +223,7 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState<Record<string, unknown>[]>([]);
   const [customers, setCustomers] = useState<Record<string, unknown>[]>([]);
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
-  const [settings, setSettings] = useState({ storeName: "MARCHÉO", currency: "TND", countryCode: "TN", lowStockThreshold: 5 });
+  const [settings, setSettings] = useState({ storeName: "MARCHA", currency: "TND", countryCode: "TN", lowStockThreshold: 5 });
   const [zoneDraft, setZoneDraft] = useState({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "" });
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -303,7 +303,7 @@ export default function AdminDashboard() {
         const store = result.settings.find((setting) => setting.key === "store")?.value;
         const inventorySettings = result.settings.find((setting) => setting.key === "inventory")?.value;
         setSettings({
-          storeName: typeof store?.brand === "string" ? store.brand : "MARCHÉO",
+          storeName: typeof store?.brand === "string" ? store.brand : "MARCHA",
           currency: "TND",
           countryCode: "TN",
           lowStockThreshold: typeof inventorySettings?.lowStockThreshold === "number" ? inventorySettings.lowStockThreshold : 5,
@@ -638,7 +638,7 @@ export default function AdminDashboard() {
       return;
     }
     if (!confirmImageRights) {
-      setError("Confirmez que MARCHÉO est autorisé à utiliser ces photos.");
+      setError("Confirmez que MARCHA est autorisé à utiliser ces photos.");
       return;
     }
     const form = event.currentTarget;
@@ -1098,7 +1098,7 @@ export default function AdminDashboard() {
     return (
       <main className="admin-login-shell">
         <form className="admin-login-card" onSubmit={login}>
-          <a className="admin-wordmark" href="/">MARCHÉO<span>ADMIN</span></a>
+          <a className="admin-wordmark" href="/">MARCHA<span>ADMIN</span></a>
           <p className="admin-eyebrow">ESPACE SÉCURISÉ</p>
           <h1>Administration</h1>
           <p>Connectez-vous avec un compte administrateur configuré sur le serveur.</p>
@@ -1116,7 +1116,7 @@ export default function AdminDashboard() {
   return (
     <div className="admin-layout">
       <aside className="admin-sidebar">
-        <a className="admin-wordmark" href="/">MARCHÉO<span>ADMIN</span></a>
+        <a className="admin-wordmark" href="/">MARCHA<span>ADMIN</span></a>
         <p className="admin-sidebar-caption">GESTION DE LA PLATEFORME</p>
         <nav aria-label="Administration">
           {sections.map(({ id, label, icon: Icon }) => (
@@ -1132,7 +1132,7 @@ export default function AdminDashboard() {
         </div>
       </aside>
       <main className="admin-main">
-        <header className="admin-topbar"><div><p className="admin-eyebrow">MARCHÉO / ADMIN</p><h1>{sections.find((item) => item.id === section)?.label}</h1></div><span className="admin-user-chip">{user.email}</span></header>
+        <header className="admin-topbar"><div><p className="admin-eyebrow">MARCHA / ADMIN</p><h1>{sections.find((item) => item.id === section)?.label}</h1></div><span className="admin-user-chip">{user.email}</span></header>
         {error && <p className="admin-alert" role="alert">{error}</p>}
         {notice && <p className="admin-notice" role="status">{notice}</p>}
         {loading ? <div className="admin-loading">Chargement des données…</div> : (
@@ -1155,7 +1155,7 @@ export default function AdminDashboard() {
               <form className="admin-csv-import admin-image-import" onSubmit={importProductImages}>
                 <div><strong>Importer les photos par EAN / SKU</strong><p>Chaque fichier doit porter le code-barres exact comme nom, par exemple 6191466400023.jpg. Images JPEG, PNG ou WebP, 3 Mo maximum chacune; elles sont converties et vérifiées dans Supabase Storage.</p></div>
                 <label>Photos autorisées<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={(event) => setImageFiles(Array.from(event.currentTarget.files ?? []))} /></label>
-                <label className="admin-rights-confirm"><input type="checkbox" checked={confirmImageRights} onChange={(event) => setConfirmImageRights(event.currentTarget.checked)} />Je confirme que MARCHÉO est autorisé à utiliser ces images.</label>
+                <label className="admin-rights-confirm"><input type="checkbox" checked={confirmImageRights} onChange={(event) => setConfirmImageRights(event.currentTarget.checked)} />Je confirme que MARCHA est autorisé à utiliser ces images.</label>
                 <button className="admin-secondary" type="submit" disabled={!imageFiles.length || !confirmImageRights || importingImages}><Upload size={15} />{importingImages ? "Importation…" : "Importer les photos"}</button>
                 {imageImportProgress && <small className="admin-import-progress">{imageImportProgress}</small>}
               </form>
@@ -1370,7 +1370,7 @@ function ProductEditor({
             <label>Seuil stock faible<input type="number" min="0" step="0.001" value={draft.lowStockAt} onChange={(event) => update("lowStockAt", event.target.value)} required /></label>
             <label>Quantité minimale<input type="number" min="0.001" step="0.001" value={draft.minOrderQty} onChange={(event) => update("minOrderQty", event.target.value)} required /></label>
             <label>Origine confirmée (facultatif)<input value={draft.origin} onChange={(event) => update("origin", event.target.value)} placeholder="Laisser vide si non vérifiée" /></label>
-            <label>Source<select value={draft.source} onChange={(event) => update("source", event.target.value as ProductDraft["source"])}><option value="marcha_direct">MARCHÉO Direct</option><option value="marketplace">Marketplace</option></select></label>
+            <label>Source<select value={draft.source} onChange={(event) => update("source", event.target.value as ProductDraft["source"])}><option value="marcha_direct">MARCHA Direct</option><option value="marketplace">Marketplace</option></select></label>
             {draft.source === "marketplace" && <label>Fournisseur approuvé<select value={draft.supplierId} onChange={(event) => update("supplierId", event.target.value)} required><option value="">Sélectionner</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</select></label>}
             <label>Publication / disponibilité<select value={draft.status} onChange={(event) => update("status", event.target.value as ProductDraft["status"])}>{["draft", "pending", "published", "archived"].map((status) => <option key={status} value={status}>{status === "draft" ? "Brouillon" : status === "pending" ? "En attente de vérification" : status === "published" ? "Publié" : "Archivé"}</option>)}</select></label>
             <label className="admin-checkbox-label"><input type="checkbox" checked={draft.isFeatured} onChange={(event) => update("isFeatured", event.target.checked)} /> Produit à la une</label>
@@ -1380,7 +1380,7 @@ function ProductEditor({
             <label>URL de la source du prix<input type="url" value={draft.priceSourceUrl} onChange={(event) => update("priceSourceUrl", event.target.value)} placeholder="https://" /></label>
             <label>Format vérifié<input value={draft.pricePackageSize} onChange={(event) => update("pricePackageSize", event.target.value)} placeholder="Ex. 1 L, paquet 250 g, kg" /></label>
             <label>Vérification de la photo<select value={draft.imageStatus} onChange={(event) => update("imageStatus", event.target.value as ProductDraft["imageStatus"])}><option value="missing">Manquante</option><option value="unverified">À vérifier</option><option value="verified">Vérifiée</option><option value="needs_review">À revoir</option></select></label>
-            <label>Source de la photo<input value={draft.imageSourceName} onChange={(event) => update("imageSourceName", event.target.value)} placeholder="Ex. photo autorisée par MARCHÉO" /></label>
+            <label>Source de la photo<input value={draft.imageSourceName} onChange={(event) => update("imageSourceName", event.target.value)} placeholder="Ex. photo autorisée par MARCHA" /></label>
             <label>URL de la source de la photo<input type="url" value={draft.imageSourceUrl} onChange={(event) => update("imageSourceUrl", event.target.value)} placeholder="https://" /></label>
             <label className="admin-form-wide">Droits / preuve d’autorisation de la photo<textarea value={draft.imageUsageRights} onChange={(event) => update("imageUsageRights", event.target.value)} rows={2} placeholder="Décrire la source et confirmer les droits d’utilisation" /></label>
           </div>
