@@ -14,8 +14,11 @@ import {
   Menu,
   Minus,
   PackageCheck,
+  Pause,
+  Play,
   Plus,
   Search,
+  SkipForward,
   ShieldCheck,
   ShoppingBasket,
   ShoppingCart,
@@ -24,6 +27,8 @@ import {
   Trash2,
   Truck,
   UserRound,
+  Volume2,
+  VolumeX,
   X,
   ZoomIn,
 } from "lucide-react";
@@ -127,6 +132,78 @@ function Logo({ inverse = false, onClick }: { inverse?: boolean; onClick?: () =>
   );
 }
 
+const produceRainItems = [
+  { emoji: "🍅", left: "4%", duration: "9s", delay: "0s", size: "22px" },
+  { emoji: "🍋", left: "12%", duration: "11s", delay: "2s", size: "18px" },
+  { emoji: "🥦", left: "20%", duration: "8s", delay: "4s", size: "24px" },
+  { emoji: "🥕", left: "30%", duration: "10s", delay: "1s", size: "20px" },
+  { emoji: "🍇", left: "40%", duration: "12s", delay: "3s", size: "22px" },
+  { emoji: "🧅", left: "50%", duration: "9.5s", delay: "5s", size: "18px" },
+  { emoji: "🍉", left: "60%", duration: "11s", delay: "0.5s", size: "26px" },
+  { emoji: "🍊", left: "68%", duration: "8.5s", delay: "2.5s", size: "20px" },
+  { emoji: "🥬", left: "77%", duration: "10.5s", delay: "4.5s", size: "22px" },
+  { emoji: "🍆", left: "85%", duration: "9s", delay: "1.5s", size: "20px" },
+  { emoji: "🍅", left: "93%", duration: "12.5s", delay: "3.5s", size: "18px" },
+  { emoji: "🥕", left: "58%", duration: "13s", delay: "6s", size: "20px" },
+];
+
+function ComingSoon({ message, t }: { message: string; t: (text: string) => string }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const tryPlay = () => { audio.play().then(() => setIsPlaying(true)).catch(() => {}); };
+    tryPlay();
+    const onFirstInteraction = () => tryPlay();
+    window.addEventListener("pointerdown", onFirstInteraction, { once: true });
+    window.addEventListener("keydown", onFirstInteraction, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstInteraction);
+      window.removeEventListener("keydown", onFirstInteraction);
+    };
+  }, []);
+
+  const toggleSound = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) {
+      audio.play().then(() => setIsPlaying(true)).catch(() => {});
+    } else {
+      audio.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  return (
+    <div className="launch-screen">
+      <div className="launch-screen-logo" aria-hidden="true" />
+      <div className="launch-screen-rain" aria-hidden="true">
+        {produceRainItems.map((item, index) => (
+          <span
+            key={index}
+            className="launch-screen-rain-item"
+            style={{ left: item.left, fontSize: item.size, animationDuration: item.duration, animationDelay: item.delay }}
+          >
+            {item.emoji}
+          </span>
+        ))}
+      </div>
+      <div className="launch-screen-content">
+        <img className="launch-screen-character" src="/marcha-team-duo.png" alt="" />
+        <span className="eyebrow eyebrow-light"><Sparkles size={13} /> {t("MARCHA arrive bientôt")}</span>
+        <h1>{t("Le marché est")}<br /><em>{t("presque prêt.")}</em></h1>
+        <p>{message || t("Nous mettons les dernières touches. Revenez très vite pour découvrir MARCHA.")}</p>
+      </div>
+      <audio ref={audioRef} src="/Graphite_and_Glass.mp3" loop preload="auto" />
+      <button type="button" className="launch-screen-sound" aria-pressed={isPlaying} onClick={toggleSound} aria-label={t(isPlaying ? "Couper le son" : "Activer le son")}>
+        {isPlaying ? <Volume2 size={17} /> : <VolumeX size={17} />}
+      </button>
+    </div>
+  );
+}
+
 function App() {
   const [language, setLanguage] = useState<Language>(() =>
     window.localStorage.getItem("marcheo-language") === "ar" ? "ar" : "fr",
@@ -165,6 +242,7 @@ function App() {
   const [cartHydrationRetry, setCartHydrationRetry] = useState(0);
   const [promotionRefresh, setPromotionRefresh] = useState(0);
   const [cartNotice, setCartNotice] = useState("");
+  const [launchStatus, setLaunchStatus] = useState({ loaded: false, launched: true, message: "" });
   const [newsletterEmail, setNewsletterEmail] = useState("");
   const [newsletterMessage, setNewsletterMessage] = useState("");
 
@@ -228,6 +306,17 @@ function App() {
     }
     window.localStorage.setItem("marcheo-language", language);
   }, [language, t]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    apiRequest<{ launched: boolean; message: string }>("/api/launch-status", { signal: controller.signal })
+      .then((result) => setLaunchStatus({ loaded: true, launched: result.launched, message: result.message }))
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+        setLaunchStatus({ loaded: true, launched: true, message: "" });
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -446,6 +535,7 @@ function App() {
   };
 
   if (view === "admin") return <AdminDashboard />;
+  if (launchStatus.loaded && !launchStatus.launched) return <ComingSoon message={launchStatus.message} t={t} />;
 
   return (
     <LanguageContext.Provider value={languageContext}>
@@ -619,9 +709,99 @@ function App() {
       </main>
 
       <Footer showCatalog={showCatalog} showPromotions={showPromotions} goHome={goHome} />
+      <StorePlayer t={t} />
     </div>
     </CartContext.Provider>
     </LanguageContext.Provider>
+  );
+}
+
+const storeTracks = [
+  { src: "/JUL - Bwo.mp3", title: "JUL - Bwo" },
+  { src: "/Green_Leaf_Design.mp3", title: "Green Leaf Design" },
+  { src: "/The_Architect_s_Desk.mp3", title: "The Architect's Desk" },
+];
+
+function StorePlayer({ t }: { t: (text: string) => string }) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [trackIndex, setTrackIndex] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [volume, setVolume] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("marcheo-music-volume");
+      return saved ? Number(saved) : 0.5;
+    } catch {
+      return 0.5;
+    }
+  });
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio) audio.volume = volume;
+    try { window.localStorage.setItem("marcheo-music-volume", String(volume)); } catch { /* storage unavailable */ }
+  }, [volume]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const tryPlay = () => { audio.play().then(() => setPlaying(true)).catch(() => {}); };
+    tryPlay();
+    const onFirstInteraction = () => tryPlay();
+    window.addEventListener("pointerdown", onFirstInteraction, { once: true });
+    window.addEventListener("keydown", onFirstInteraction, { once: true });
+    return () => {
+      window.removeEventListener("pointerdown", onFirstInteraction);
+      window.removeEventListener("keydown", onFirstInteraction);
+    };
+  }, []);
+
+  const togglePlay = () => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (playing) {
+      audio.pause();
+      setPlaying(false);
+    } else {
+      audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    }
+  };
+
+  const nextTrack = () => {
+    setTrackIndex((current) => (current + 1) % storeTracks.length);
+  };
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (audio && playing) {
+      audio.play().catch(() => setPlaying(false));
+    }
+  }, [trackIndex, playing]);
+
+  return (
+    <div className="store-player">
+      <audio
+        ref={audioRef}
+        src={storeTracks[trackIndex].src}
+        onEnded={nextTrack}
+      />
+      <button type="button" className="store-player-toggle" onClick={togglePlay} aria-label={t(playing ? "Mettre l'ambiance musicale en pause" : "Lancer l'ambiance musicale")}>
+        {playing ? <Pause size={15} /> : <Play size={15} />}
+      </button>
+      <span className="store-player-track">{storeTracks[trackIndex].title}</span>
+      <button type="button" className="store-player-skip" onClick={nextTrack} aria-label={t("Piste suivante")}>
+        <SkipForward size={14} />
+      </button>
+      <input
+        className="store-player-volume"
+        type="range"
+        min={0}
+        max={1}
+        step={0.01}
+        value={volume}
+        onChange={(event) => setVolume(Number(event.target.value))}
+        aria-label={t("Volume de l'ambiance musicale")}
+      />
+    </div>
   );
 }
 
@@ -633,6 +813,30 @@ function AccountPage() {
   const [busy, setBusy] = useState(false);
   const [user, setUser] = useState<{ firstName: string; lastName: string; email: string } | null>(null);
   const [orders, setOrders] = useState<{ id: string; orderNumber: string; status: string; totalTnd: number; createdAt: string }[]>([]);
+  const [rememberMe, setRememberMe] = useState(true);
+  const visualRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const node = visualRef.current;
+    if (!node || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const handleMove = (event: MouseEvent) => {
+      const rect = node.getBoundingClientRect();
+      const relX = (event.clientX - rect.left) / rect.width - 0.5;
+      const relY = (event.clientY - rect.top) / rect.height - 0.5;
+      node.style.setProperty("--parallax-x", `${relX * -16}px`);
+      node.style.setProperty("--parallax-y", `${relY * -12}px`);
+    };
+    const handleLeave = () => {
+      node.style.setProperty("--parallax-x", "0px");
+      node.style.setProperty("--parallax-y", "0px");
+    };
+    node.addEventListener("mousemove", handleMove);
+    node.addEventListener("mouseleave", handleLeave);
+    return () => {
+      node.removeEventListener("mousemove", handleMove);
+      node.removeEventListener("mouseleave", handleLeave);
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -643,6 +847,7 @@ function AccountPage() {
       })
       .then((result) => setOrders(result.orders))
       .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === "AbortError") return;
         if (!(error instanceof ApiError && error.status === 401)) {
           setMessage(error instanceof Error ? error.message : t("Le compte n'a pas pu être chargé."));
         }
@@ -746,30 +951,65 @@ function AccountPage() {
   }
 
   return (
-    <section className="account-page">
-      <div className="account-intro"><span className="eyebrow">{t("Votre espace MARCHA")}</span><h1>{t("Le marché est")}<br /><em>{t("à vous.")}</em></h1><p>{t("Connectez-vous pour consulter votre compte et retrouver vos commandes.")}</p><div className="account-note"><ShieldCheck size={17} /> {t("Vos identifiants sont vérifiés par le serveur MARCHA.")}</div></div>
-      <section className="account-card">
-        <div className="access-heading">
-          <span className="eyebrow">{t(formMode === "login" ? "Heureux de vous retrouver" : "Rejoindre MARCHA")}</span>
-          <h2>{t(formMode === "login" ? "Se connecter" : "Créer un compte")}</h2>
-          <p>{t(formMode === "login" ? "Entrez vos identifiants pour continuer." : "Créez un compte client pour continuer.")}</p>
+    <section className="auth-screen">
+      <div className="auth-visual" ref={visualRef}>
+        <div className="auth-visual-logo" aria-hidden="true" />
+        <div className="auth-visual-spotlight" aria-hidden="true" />
+        <div className="auth-visual-figure">
+          <img className="auth-character" src="/marcha-team-duo.png" alt="" />
         </div>
-        <div className="access-tabs" role="tablist" aria-label={t("Accès au compte")}>
-          <button role="tab" aria-selected={formMode === "login"} className={formMode === "login" ? "access-tab selected" : "access-tab"} onClick={() => { setFormMode("login"); setMessage(""); }}>{t("Se connecter")}</button>
-          <button role="tab" aria-selected={formMode === "register"} className={formMode === "register" ? "access-tab selected" : "access-tab"} onClick={() => { setFormMode("register"); setMessage(""); }}>{t("Créer un compte")}</button>
+        <div className="auth-visual-copy">
+          <span className="eyebrow eyebrow-light">{t("Votre espace MARCHA")}</span>
+          <h1>{t("Le marché est")}<br /><em>{t("à vous.")}</em></h1>
+          <p>{t("Connectez-vous pour consulter votre compte et retrouver vos commandes.")}</p>
+          <div className="account-note"><ShieldCheck size={17} /> {t("Vos identifiants sont vérifiés par le serveur MARCHA.")}</div>
         </div>
-        <form className="access-form" onSubmit={submitLogin}>
-          {formMode === "register" && <label className="access-field"><span>{t("Votre nom")}</span><div><UserRound size={17} /><input type="text" name="firstName" autoComplete="name" placeholder={t("Nom et prénom")} required /></div></label>}
-          {formMode === "register" && <label className="access-field"><span>{t("Téléphone tunisien (facultatif)")}</span><div><UserRound size={17} /><input type="tel" name="phone" autoComplete="tel" placeholder="+216 20 000 000" pattern="(?:\+216)?[24579][0-9]{7}" /></div></label>}
-          <label className="access-field"><span>{t("Adresse e-mail")}</span><div><Mail size={17} /><input type="email" name="email" autoComplete="email" placeholder={t("vous@exemple.tn")} required /></div></label>
-          <label className="access-field"><span>{t("Mot de passe")}</span><div><LockKeyhole size={17} /><input type={passwordVisible ? "text" : "password"} name="password" autoComplete={formMode === "login" ? "current-password" : "new-password"} placeholder="••••••••" minLength={formMode === "login" ? 1 : 12} required /><button className="password-visibility" type="button" aria-label={t(passwordVisible ? "Masquer le mot de passe" : "Afficher le mot de passe")} onClick={() => setPasswordVisible(!passwordVisible)}>{passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
-          {formMode === "login" && <button className="forgot-password" type="button" onClick={() => setMessage(t("La récupération de compte sera disponible avec l'authentification sécurisée."))}>{t("Mot de passe oublié ?")}</button>}
-          <button className="button button-dark access-submit" type="submit" disabled={busy}>{t(busy ? "Veuillez patienter…" : formMode === "login" ? "Se connecter" : "Créer mon compte")} <ArrowRight size={16} /></button>
-          {message && <p className="access-message" role="status">{message}</p>}
-        </form>
-        <p className="access-disclaimer"><BadgeCheck size={14} /> {t(formMode === "register" ? "Mot de passe : 12 caractères minimum. Téléphone tunisien si renseigné." : "Connexion sécurisée par session HTTP-only.")}</p>
-      </section>
+      </div>
+      <div className="auth-form-side">
+        <section className="auth-form-card">
+          <div className="access-heading">
+            <span className="eyebrow">{t(formMode === "login" ? "Heureux de vous retrouver" : "Rejoindre MARCHA")}</span>
+            <h2>{t(formMode === "login" ? "Content de vous revoir" : "Créer un compte")}</h2>
+            <p>{t(formMode === "login" ? "Entrez vos identifiants pour continuer." : "Créez un compte client pour continuer.")}</p>
+          </div>
+          <form className="access-form" onSubmit={submitLogin}>
+            {formMode === "register" && <label className="access-field"><span>{t("Votre nom")}</span><div><UserRound size={17} /><input type="text" name="firstName" autoComplete="name" placeholder={t("Nom et prénom")} required /></div></label>}
+            {formMode === "register" && <label className="access-field"><span>{t("Téléphone tunisien (facultatif)")}</span><div><UserRound size={17} /><input type="tel" name="phone" autoComplete="tel" placeholder="+216 20 000 000" pattern="(?:\+216)?[24579][0-9]{7}" /></div></label>}
+            <label className="access-field"><span>{t("Adresse e-mail")}</span><div><Mail size={17} /><input type="email" name="email" autoComplete="email" placeholder={t("vous@exemple.tn")} required /></div></label>
+            <label className="access-field"><span>{t("Mot de passe")}</span><div><LockKeyhole size={17} /><input type={passwordVisible ? "text" : "password"} name="password" autoComplete={formMode === "login" ? "current-password" : "new-password"} placeholder="••••••••" minLength={formMode === "login" ? 1 : 12} required /><button className="password-visibility" type="button" aria-label={t(passwordVisible ? "Masquer le mot de passe" : "Afficher le mot de passe")} onClick={() => setPasswordVisible(!passwordVisible)}>{passwordVisible ? <EyeOff size={16} /> : <Eye size={16} />}</button></div></label>
+            {formMode === "login" && (
+              <div className="access-form-row">
+                <label className="remember-me"><input type="checkbox" checked={rememberMe} onChange={(event) => setRememberMe(event.target.checked)} /><span>{t("Se souvenir de moi")}</span></label>
+                <button className="forgot-password" type="button" onClick={() => setMessage(t("La récupération de compte sera disponible avec l'authentification sécurisée."))}>{t("Mot de passe oublié ?")}</button>
+              </div>
+            )}
+            <button className="button button-dark access-submit" type="submit" disabled={busy}>{t(busy ? "Veuillez patienter…" : formMode === "login" ? "Se connecter" : "Créer mon compte")} <ArrowRight size={16} /></button>
+            {message && <p className="access-message" role="status">{message}</p>}
+          </form>
+          <div className="auth-divider"><span>{t("ou")}</span></div>
+          <button type="button" className="google-button" onClick={() => setMessage(t("La connexion avec Google sera bientôt disponible."))}>
+            <GoogleGlyph /> {t("Continuer avec Google")}
+          </button>
+          <p className="access-disclaimer"><BadgeCheck size={14} /> {t(formMode === "register" ? "Mot de passe : 12 caractères minimum. Téléphone tunisien si renseigné." : "Connexion sécurisée par session HTTP-only.")}</p>
+          <p className="auth-switch">
+            {formMode === "login"
+              ? <>{t("Pas encore de compte ?")} <button type="button" onClick={() => { setFormMode("register"); setMessage(""); }}>{t("Créer un compte")}</button></>
+              : <>{t("Déjà un compte ?")} <button type="button" onClick={() => { setFormMode("login"); setMessage(""); }}>{t("Se connecter")}</button></>}
+          </p>
+        </section>
+      </div>
     </section>
+  );
+}
+
+function GoogleGlyph() {
+  return (
+    <svg width="17" height="17" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.9 29.3 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.1 8 3l5.7-5.7C34.6 6.1 29.6 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.2-.1-2.4-.4-3.5z" />
+      <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.6 15.9 18.9 13 24 13c3.1 0 5.8 1.1 8 3l5.7-5.7C34.6 6.1 29.6 4 24 4 16.3 4 9.6 8.3 6.3 14.7z" />
+      <path fill="#4CAF50" d="M24 44c5.5 0 10.4-1.9 14.3-5.1l-6.6-5.5C29.7 35.1 27 36 24 36c-5.3 0-9.7-3.1-11.3-7.9l-6.6 5.1C9.6 39.7 16.3 44 24 44z" />
+      <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.3-2.3 4.3-4.2 5.7h0l6.6 5.5C37.3 39.9 44 35 44 24c0-1.2-.1-2.4-.4-3.5z" />
+    </svg>
   );
 }
 
@@ -902,6 +1142,39 @@ function HomePage({
           <div className="how-step"><span className="step-number">03</span><div className="step-icon"><Truck size={18} /></div><h3>{t("Choisissez")}</h3><p>{t("Livraison ou retrait selon les services disponibles dans votre zone.")}</p></div>
           <div className="how-step"><span className="step-number">04</span><div className="step-icon"><PackageCheck size={18} /></div><h3>{t("Recevez")}</h3><p>{t("Suivez votre commande lorsque le service sera opérationnel.")}</p></div>
         </Reveal>
+      </section>
+
+      <section className="vision-section section-pad" id="vision">
+        <div className="section-heading">
+          <div><span className="eyebrow">{t("Aperçu du concept")}</span><h2>{t("Le marché de")} <em>{t("demain.")}</em></h2></div>
+        </div>
+        <Reveal className="vision-gallery">
+          <figure className="vision-tile vision-tile-main">
+            <img src="/marcha-vision-storefront-dusk.png" alt="" loading="lazy" />
+            <figcaption><span>{t("Votre marché, bientôt chez vous")}</span></figcaption>
+          </figure>
+          <figure className="vision-tile">
+            <img src="/marcha-vision-interior.jpeg" alt="" loading="lazy" />
+            <figcaption><span>{t("Un espace pensé pour le quotidien")}</span></figcaption>
+          </figure>
+          <figure className="vision-tile">
+            <img src="/marcha-vision-aerial.jpeg" alt="" loading="lazy" />
+            <figcaption><span>{t("Un marché ancré dans le Grand Tunis")}</span></figcaption>
+          </figure>
+          <figure className="vision-tile">
+            <img src="/marcha-vision-robot-client.png" alt="" loading="lazy" />
+            <figcaption><span>{t("Une expérience accompagnée et moderne")}</span></figcaption>
+          </figure>
+          <figure className="vision-tile">
+            <img src="/marcha-vision-map.jpeg" alt="" loading="lazy" />
+            <figcaption><span>{t("Grand Tunis")}</span></figcaption>
+          </figure>
+          <figure className="vision-tile">
+            <img src="/marcha-vision-map-2.jpeg" alt="" loading="lazy" />
+            <figcaption><span>{t("Grand Tunis")}</span></figcaption>
+          </figure>
+        </Reveal>
+        <p className="catalog-disclaimer"><span /> {t("Visuels illustratifs générés par IA représentant le concept MARCHA. Le magasin n'est pas encore ouvert et ces images ne reflètent pas un lieu, des avis ou des horaires réels.")}</p>
       </section>
 
       <Reveal className="marketplace-panels section-pad" id="producteurs">

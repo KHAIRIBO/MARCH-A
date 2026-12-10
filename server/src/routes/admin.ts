@@ -1879,6 +1879,8 @@ router.put("/settings", async (request, response) => {
     currency: z.literal("TND"),
     countryCode: z.literal("TN"),
     lowStockThreshold: z.coerce.number().min(0).max(100000).finite(),
+    launchEnabled: z.boolean(),
+    comingSoonMessage: z.string().trim().max(300).optional(),
   }).parse(request.body);
   const now = new Date().toISOString();
   const { data: storeSetting, error: storeError } = await supabase.from("Setting").upsert({
@@ -1891,7 +1893,12 @@ router.put("/settings", async (request, response) => {
   }, { onConflict: "key" }).select("*").single();
   throwDatabaseError(inventoryError, "Could not update inventory settings");
   if (!inventorySetting) throw new Error("Could not update inventory settings: no setting was returned.");
-  response.json({ settings: [storeSetting, inventorySetting] });
+  const { data: launchSetting, error: launchError } = await supabase.from("Setting").upsert({
+    key: "launch", value: { enabled: input.launchEnabled, message: input.comingSoonMessage ?? "" }, updatedAt: now,
+  }, { onConflict: "key" }).select("*").single();
+  throwDatabaseError(launchError, "Could not update launch settings");
+  if (!launchSetting) throw new Error("Could not update launch settings: no setting was returned.");
+  response.json({ settings: [storeSetting, inventorySetting, launchSetting] });
 });
 
 const deliveryZoneSchema = z.object({

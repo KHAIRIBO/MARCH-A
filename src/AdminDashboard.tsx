@@ -223,7 +223,7 @@ export default function AdminDashboard() {
   const [orders, setOrders] = useState<Record<string, unknown>[]>([]);
   const [customers, setCustomers] = useState<Record<string, unknown>[]>([]);
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
-  const [settings, setSettings] = useState({ storeName: "MARCHA", currency: "TND", countryCode: "TN", lowStockThreshold: 5 });
+  const [settings, setSettings] = useState({ storeName: "MARCHA", currency: "TND", countryCode: "TN", lowStockThreshold: 5, launchEnabled: true, comingSoonMessage: "" });
   const [zoneDraft, setZoneDraft] = useState({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "" });
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -302,11 +302,14 @@ export default function AdminDashboard() {
         const result = await apiRequest<{ settings: { key: string; value: Record<string, unknown> }[] }>("/api/admin/settings");
         const store = result.settings.find((setting) => setting.key === "store")?.value;
         const inventorySettings = result.settings.find((setting) => setting.key === "inventory")?.value;
+        const launchSettings = result.settings.find((setting) => setting.key === "launch")?.value;
         setSettings({
           storeName: typeof store?.brand === "string" ? store.brand : "MARCHA",
           currency: "TND",
           countryCode: "TN",
           lowStockThreshold: typeof inventorySettings?.lowStockThreshold === "number" ? inventorySettings.lowStockThreshold : 5,
+          launchEnabled: typeof launchSettings?.enabled === "boolean" ? launchSettings.enabled : true,
+          comingSoonMessage: typeof launchSettings?.message === "string" ? launchSettings.message : "",
         });
       }
     } catch (requestError) {
@@ -1222,7 +1225,17 @@ export default function AdminDashboard() {
             {section === "orders" && <section className="admin-panel"><h2>Commandes</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Numéro</th><th>Client</th><th>Date</th><th>Total</th><th>Statut</th><th>Étape suivante</th></tr></thead><tbody>{orders.map((entry) => { const status = String(entry.status); const next = allowedOrderTransitions[status] ?? []; return <tr key={String(entry.id)}><td>{String(entry.orderNumber)}</td><td>{String((entry.user as { email?: string })?.email ?? "—")}</td><td>{new Date(String(entry.createdAt)).toLocaleDateString("fr-TN")}</td><td>{formatPrice(Number(entry.totalTnd))}</td><td>{status}</td><td>{next.map((nextStatus) => <button key={nextStatus} className={`admin-text-button ${nextStatus === "cancelled" ? "danger" : ""}`} onClick={() => void updateOrder(String(entry.id), nextStatus)}>{nextStatus}</button>)}</td></tr>; })}</tbody></table></div></section>}
             {section === "customers" && <section className="admin-panel"><h2>Clients</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>Commandes</th><th>Accès</th></tr></thead><tbody>{customers.map((entry) => <tr key={String(entry.id)}><td>{String(entry.firstName)} {String(entry.lastName)}</td><td>{String(entry.email)}</td><td>{String(entry.phone ?? "—")}</td><td>{String((entry._count as { orders: number })?.orders ?? 0)}</td><td><button className="admin-text-button" onClick={() => void updateCustomer(String(entry.id), !Boolean(entry.isActive))}>{entry.isActive ? "Désactiver" : "Réactiver"}</button></td></tr>)}</tbody></table></div></section>}
             {section === "delivery" && <section className="admin-panel"><h2>Zones de livraison</h2><p>Les nouvelles zones restent inactives jusqu’à activation explicite.</p><form className="admin-zone-form" onSubmit={saveDeliveryZone}><label>Nom<input value={zoneDraft.name} onChange={(event) => setZoneDraft({ ...zoneDraft, name: event.target.value })} minLength={2} required /></label><label>Ville<input value={zoneDraft.city} onChange={(event) => setZoneDraft({ ...zoneDraft, city: event.target.value })} required /></label><label>Frais (TND)<input type="number" min="0" step="0.001" value={zoneDraft.feeTnd} onChange={(event) => setZoneDraft({ ...zoneDraft, feeTnd: event.target.value })} required /></label><label>Codes postaux (virgules)<input value={zoneDraft.postalCodes} onChange={(event) => setZoneDraft({ ...zoneDraft, postalCodes: event.target.value })} placeholder="1000, 2000" /></label><button className="admin-primary"><Plus size={16} /> Ajouter la zone</button></form><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Zone</th><th>Ville</th><th>Frais</th><th>Codes postaux</th><th>Commandes</th><th>État</th></tr></thead><tbody>{deliveryZones.map((zone) => <tr key={zone.id}><td>{zone.name}</td><td>{zone.city}</td><td>{formatPrice(zone.feeTnd)}</td><td>{zone.postalCodes.join(", ") || "—"}</td><td>{zone._count?.orders ?? 0}</td><td><button className="admin-text-button" onClick={() => void updateZone(zone)}>{zone.isActive ? "Désactiver" : "Activer"}</button></td></tr>)}</tbody></table></div></section>}
-            {section === "settings" && <section className="admin-panel"><h2>Paramètres du magasin</h2><form className="admin-settings-form" onSubmit={saveSettings}><label>Nom affiché<input value={settings.storeName} onChange={(event) => setSettings({ ...settings, storeName: event.target.value })} minLength={2} required /></label><label>Devise<input value="TND" readOnly /></label><label>Pays<input value="TN" readOnly /></label><label>Seuil de stock faible<input type="number" min="0" value={settings.lowStockThreshold} onChange={(event) => setSettings({ ...settings, lowStockThreshold: Number(event.target.value) })} required /></label><button className="admin-primary">Enregistrer les paramètres</button></form></section>}
+            {section === "settings" && <section className="admin-panel"><h2>Paramètres du magasin</h2><form className="admin-settings-form" onSubmit={saveSettings}><label>Nom affiché<input value={settings.storeName} onChange={(event) => setSettings({ ...settings, storeName: event.target.value })} minLength={2} required /></label><label>Devise<input value="TND" readOnly /></label><label>Pays<input value="TN" readOnly /></label><label>Seuil de stock faible<input type="number" min="0" value={settings.lowStockThreshold} onChange={(event) => setSettings({ ...settings, lowStockThreshold: Number(event.target.value) })} required /></label><button className="admin-primary">Enregistrer les paramètres</button></form>
+              <div className="admin-launch-panel">
+                <h3>Lancement du site</h3>
+                <p>Quand le site n'est pas encore lancé, les visiteurs voient un écran "Bientôt disponible" à la place de la boutique. Cette page d'administration reste accessible dans tous les cas.</p>
+                <form onSubmit={saveSettings}>
+                  <label className="admin-launch-toggle"><input type="checkbox" checked={settings.launchEnabled} onChange={(event) => setSettings({ ...settings, launchEnabled: event.target.checked })} /><span>{settings.launchEnabled ? "Site en ligne pour le public" : "Site en mode « Bientôt disponible »"}</span></label>
+                  {!settings.launchEnabled && <label>Message affiché aux visiteurs<textarea className="admin-launch-message" value={settings.comingSoonMessage} onChange={(event) => setSettings({ ...settings, comingSoonMessage: event.target.value })} maxLength={300} rows={3} placeholder="Nous mettons les dernières touches. Revenez très vite !" /></label>}
+                  <button className="admin-primary" type="submit">Enregistrer l'état du site</button>
+                </form>
+              </div>
+            </section>}
           </>
         )}
       </main>

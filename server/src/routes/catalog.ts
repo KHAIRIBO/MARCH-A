@@ -122,6 +122,13 @@ async function loadVerifiedStockIds(inventoryIds: string[]): Promise<Set<string>
   return new Set((data ?? []).map((movement) => movement.inventoryId as string));
 }
 
+router.get("/launch-status", async (_request, response) => {
+  const { data, error } = await supabase.from("Setting").select("value").eq("key", "launch").maybeSingle();
+  if (error) throw new Error(`Could not load launch status: ${error.message}`);
+  const value = (data?.value ?? {}) as { enabled?: boolean; message?: string };
+  response.json({ launched: value.enabled ?? true, message: value.message ?? "" });
+});
+
 router.get("/categories", async (_request, response) => {
   const [{ data: categories, error }, { data: products, error: productError }] = await Promise.all([
     supabase.from("Category").select("*").eq("isVisible", true).order("sortOrder").order("name"),

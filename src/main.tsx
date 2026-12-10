@@ -8,3 +8,12 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
     <App />
   </React.StrictMode>,
 );
+
+requestAnimationFrame(() => {
+  requestAnimationFrame(() => {
+    const preloader = document.getElementById("app-preloader");
+    if (!preloader) return;
+    preloader.classList.add("app-preloader-hidden");
+    preloader.addEventListener("transitionend", () => preloader.remove(), { once: true });
+  });
+});

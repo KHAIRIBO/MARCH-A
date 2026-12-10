@@ -125,6 +125,13 @@
 .admin-zone-form label, .admin-settings-form label { display: grid; gap: 6px; color: #566157; font-size: 10px; }
 .admin-zone-form input, .admin-settings-form input { min-width: 0; height: 38px; padding: 0 9px; border: 1px solid #dfe1d8; background: #fff; font-size: 11px; }
 .admin-zone-form > button, .admin-settings-form > button { justify-self: start; }
+.admin-launch-panel { margin-top: 22px; padding-top: 22px; border-top: 1px solid #e6e5dc; }
+.admin-launch-panel h3 { margin: 0 0 8px; color: #24372f; font: 500 15px var(--serif); }
+.admin-launch-panel > p { margin: 0 0 16px; color: #788078; font-size: 11px; line-height: 1.7; max-width: 560px; }
+.admin-launch-toggle { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; color: #263a30; font-size: 12px; font-weight: 600; cursor: pointer; }
+.admin-launch-toggle input { width: 16px; height: 16px; accent-color: #153d30; cursor: pointer; }
+.admin-launch-message { width: 100%; max-width: 480px; margin-top: 6px; padding: 9px; border: 1px solid #dfe1d8; background: #fff; font: inherit; font-size: 11px; resize: vertical; }
+.admin-launch-panel form > label { display: grid; gap: 6px; margin-bottom: 14px; color: #566157; font-size: 10px; }
 .admin-login-shell { min-height: 100vh; padding: 24px; display: grid; place-items: center; background: #f5f4ef; font-family: "DM Sans", sans-serif; }
 .admin-login-card { width: min(100%, 410px); padding: 35px; border: 1px solid #e2e2d9; background: white; box-shadow: 0 16px 50px rgba(27,51,39,.07); }
 .admin-login-card .admin-wordmark { padding: 0; color: #153d30; }

@@ -260,6 +260,33 @@ const tunisianArabic: Record<string, string> = {
   "Rupture de stock": "ما فماش",
   "Nouveau": "جديد",
   "Produit en rupture de stock": "المنتوج ما فماش",
+  "Aperçu du concept": "لمحة على الفكرة",
+  "Le marché de": "السوق متاع",
+  "demain.": "غدوة.",
+  "Votre marché, bientôt chez vous": "سوقك، عن قريب عندك",
+  "Un espace pensé pour le quotidien": "فضاء مدروس للاستعمال اليومي",
+  "Un marché ancré dans le Grand Tunis": "سوق راسخ في تونس الكبرى",
+  "Une expérience accompagnée et moderne": "تجربة عصرية ومرافقة",
+  "Grand Tunis": "تونس الكبرى",
+  "Visuels illustratifs générés par IA représentant le concept MARCHA. Le magasin n'est pas encore ouvert et ces images ne reflètent pas un lieu, des avis ou des horaires réels.":
+    "صور توضيحية مولّدة بالذكاء الاصطناعي تمثّل فكرة MARCHA. المحل ما زال ما تحلّش وهاذي الصور ما تمثّلش مكان، آراء أو توقيت حقيقي.",
+  "Content de vous revoir": "مبسوطين برجعتك",
+  "Se souvenir de moi": "اتذكرني",
+  "ou": "ولا",
+  "Continuer avec Google": "كمّل بـ Google",
+  "La connexion avec Google sera bientôt disponible.": "تسجيل الدخول بـ Google ماشي يتفعّل عن قريب.",
+  "Pas encore de compte ?": "ما عندكش حساب؟",
+  "Déjà un compte ?": "عندك حساب ديجا؟",
+  "MARCHA arrive bientôt": "MARCHA جايّة عن قريب",
+  "presque prêt.": "قريب يلزم.",
+  "Nous mettons les dernières touches. Revenez très vite pour découvrir MARCHA.":
+    "قاعدين نلمّسو آخر التفاصيل. ارجع عن قريب باش تكتشف MARCHA.",
+  "Activer le son": "حلّ الصوت",
+  "Couper le son": "سكّر الصوت",
+  "Lancer l'ambiance musicale": "شغّل الموسيقى",
+  "Mettre l'ambiance musicale en pause": "وقّف الموسيقى",
+  "Piste suivante": "الموسيقى اللي تجي",
+  "Volume de l'ambiance musicale": "صوت الموسيقى",
 };
 
 export function translate(text: string, language: Language): string {

@@ -16,9 +16,28 @@
       rel="stylesheet"
     />
     <title>MARCHA — Tous vos produits. Un seul marché.</title>
+    <style>
+      #app-preloader { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: #fffaf0; transition: opacity .5s ease, visibility .5s ease; }
+      #app-preloader .app-preloader-character { width: 150px; height: auto; animation: app-preloader-float 2.4s ease-in-out infinite; }
+      #app-preloader .app-preloader-logo { width: 150px; height: auto; margin-top: 2px; animation: app-preloader-pulse 1.6s ease-in-out infinite; }
+      #app-preloader .app-preloader-bar { width: 140px; height: 3px; margin-top: 6px; border-radius: 2px; background: #e7e3d6; overflow: hidden; }
+      #app-preloader .app-preloader-bar span { display: block; height: 100%; width: 40%; border-radius: 2px; background: #0c8a3e; animation: app-preloader-slide 1.1s ease-in-out infinite; }
+      #app-preloader.app-preloader-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+      @keyframes app-preloader-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.04); opacity: .85; } }
+      @keyframes app-preloader-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+      @keyframes app-preloader-slide { 0% { transform: translateX(-120%); } 100% { transform: translateX(350%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #app-preloader .app-preloader-character, #app-preloader .app-preloader-logo, #app-preloader .app-preloader-bar span { animation: none; }
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="app-preloader" role="status" aria-label="Chargement">
+      <img class="app-preloader-character" src="/marcha-team-duo.png" alt="" />
+      <img class="app-preloader-logo" src="/marcheo-wordmark.jpg" alt="" />
+      <div class="app-preloader-bar"><span></span></div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
