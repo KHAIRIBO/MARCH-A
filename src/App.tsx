@@ -36,8 +36,9 @@ import { ApiError, apiRequest, fetchCategories, fetchProducts, fetchPromotions, 
 import { formatPrice, type Category, type Product, type PromotionCampaign } from "./data";
 import { translate, type Language } from "./i18n";
 import AdminDashboard from "./AdminDashboard";
+import PresentationDeck from "./presentation/Presentation";
 
-type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin";
+type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation";
 type LanguageContextValue = {
   language: Language;
   t: (text: string) => string;
@@ -112,6 +113,7 @@ function readCartLines(): CartLine[] {
 function readLocation() {
   const path = window.location.pathname;
   if (path === "/admin" || path.startsWith("/admin/")) return { view: "admin" as const, productId: null };
+  if (path === "/presentation") return { view: "presentation" as const, productId: null };
   if (path === "/" || path === "/accueil") return { view: "home" as const, productId: null };
   if (path === "/marche") return { view: "catalog" as const, productId: null };
   if (path === "/promotions") return { view: "promotions" as const, productId: null };
@@ -535,6 +537,7 @@ function App() {
   };
 
   if (view === "admin") return <AdminDashboard />;
+  if (view === "presentation") return <PresentationDeck onExit={goHome} />;
   if (launchStatus.loaded && !launchStatus.launched) return <ComingSoon message={launchStatus.message} t={t} />;
 
   return (
