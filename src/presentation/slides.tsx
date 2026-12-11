@@ -127,6 +127,13 @@ const Blobs = AnimatedBlobs;
 function Slide01Cover() {
   return (
     <SlideShell className="tw-bg-marcha-cream">
+      <div className="tw-absolute tw-inset-0 tw-flex tw-items-center tw-justify-center tw-overflow-hidden tw-pointer-events-none" aria-hidden="true">
+        <img
+          src="/marcha-logo-full.png"
+          alt=""
+          className="tw-w-[150%] sm:tw-w-[90%] tw-max-w-none tw-opacity-[0.08] tw-mix-blend-multiply tw-select-none"
+        />
+      </div>
       <Blobs />
       <SlideBody className="tw-grid tw-grid-cols-1 lg:tw-grid-cols-[1.15fr_0.85fr] tw-gap-5 sm:tw-gap-7 lg:tw-gap-10 tw-items-center">
         <div className="tw-flex tw-flex-col tw-gap-3 sm:tw-gap-4 tw-items-center lg:tw-items-start tw-text-center lg:tw-text-left">
@@ -147,11 +154,11 @@ function Slide01Cover() {
             <span>Utilisez → ou Espace pour naviguer</span>
           </motion.div>
         </div>
-        <ImageFrame
-          src="/faycel.png"
+        <motion.img
+          variants={fadeScale}
+          src="/marcha-team-duo-cropped.png"
           alt="L'équipe MARCHA"
-          objectPosition="top"
-          className="tw-w-full tw-max-w-[260px] sm:tw-max-w-[300px] lg:tw-max-w-none tw-mx-auto tw-aspect-square lg:tw-aspect-auto lg:tw-w-[360px] lg:tw-h-[64vh]"
+          className="tw-w-full tw-max-w-[260px] sm:tw-max-w-[320px] lg:tw-max-w-[420px] tw-mx-auto tw-h-auto tw-object-contain"
         />
       </SlideBody>
     </SlideShell>
