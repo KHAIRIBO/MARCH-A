@@ -193,7 +193,15 @@ function ComingSoon({ message, t }: { message: string; t: (text: string) => stri
         ))}
       </div>
       <div className="launch-screen-content">
-        <img className="launch-screen-character" src="/marcha-team-duo.png" alt="" />
+        <video
+          className="launch-screen-character"
+          src="/marcha-coming-soon.mp4"
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+        />
         <span className="eyebrow eyebrow-light"><Sparkles size={13} /> {t("MARCHA arrive bientôt")}</span>
         <h1>{t("Le marché est")}<br /><em>{t("presque prêt.")}</em></h1>
         <p>{message || t("Nous mettons les dernières touches. Revenez très vite pour découvrir MARCHA.")}</p>
