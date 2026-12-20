@@ -475,7 +475,7 @@ export function AdminWalletPanel({ onError, onNotice }: PanelProps) {
         <p className="admin-muted">
           {canReveal
             ? "« Voir le code » affiche le code complet des codes créés depuis l’activation. Chaque affichage est noté dans l’activité. Les codes plus anciens n’existent qu’en …XXXX."
-            : "Les codes complets ne sont affichés qu’à la création. Pour pouvoir les revoir, ajoutez RECHARGE_CODE_KEY au serveur et appliquez la migration 20261220240000."}
+            : "Le serveur n’a pas de clé RECHARGE_CODE_KEY : les codes complets ne sont affichés qu’à la création. Ajoutez la clé dans .env (ou sur Vercel), puis redémarrez le serveur."}
         </p>
         <div className="admin-table-wrap">
           <table className="admin-table">
@@ -487,7 +487,7 @@ export function AdminWalletPanel({ onError, onNotice }: PanelProps) {
                   <td className="admin-code-cell">
                     {revealed[code.id]
                       ? <><code className="admin-full-code">{revealed[code.id]}</code><button className="admin-text-button" onClick={() => void copyCode(revealed[code.id])}>Copier</button></>
-                      : <span title={code.revealable ? undefined : "Code créé avant l’enregistrement des codes complets : seuls les 4 derniers caractères existent."}>…{code.codeHint}</span>}
+                      : <span title={code.revealable ? undefined : "Code créé avant l’enregistrement des codes complets : seuls les 4 derniers caractères existent."}>…{code.codeHint}{canReveal && !code.revealable && <small className="admin-code-old"> ancien</small>}</span>}
                     {code.revealable && (
                       <button className="admin-text-button" onClick={() => void reveal(code)} disabled={revealing === code.id}>
                         {revealing === code.id ? "…" : revealed[code.id] ? "Masquer" : "Voir le code"}
