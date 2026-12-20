@@ -1,13 +1,18 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, createContext, lazy, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Banknote,
+  CreditCard,
+  QrCode,
+  Wallet,
   BadgeCheck,
   ChevronDown,
   Eye,
   EyeOff,
   Heart,
+  ListMusic,
   LockKeyhole,
   Mail,
   MapPin,
@@ -32,13 +37,21 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
+import { NotificationBell, QrScanner, ReceiptModal } from "./PaymentShared";
 import { ApiError, apiRequest, fetchCategories, fetchProducts, fetchPromotions, mapProduct, type ApiProduct } from "./api";
 import { formatPrice, type Category, type Product, type PromotionCampaign } from "./data";
 import { translate, type Language } from "./i18n";
-import AdminDashboard from "./AdminDashboard";
 import PresentationDeck from "./presentation/Presentation";
 
-type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation";
+// Staff and payment screens load on demand: shoppers never download them.
+const AdminDashboard = lazy(() => import("./AdminDashboard"));
+const EmployeeDashboard = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeeDashboard })));
+const EmployeePayPage = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeePayPage })));
+const PaymentSuccessAnimation = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentSuccessAnimation })));
+const PaymentReceipt = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentReceipt })));
+const lazyFallback = <div className="staff-page"><div className="pay-skeleton"><span /><span /></div></div>;
+
+type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation" | "employee" | "pay" | "payEmployee";
 type LanguageContextValue = {
   language: Language;
   t: (text: string) => string;
@@ -114,6 +127,11 @@ function readLocation() {
   const path = window.location.pathname;
   if (path === "/admin" || path.startsWith("/admin/")) return { view: "admin" as const, productId: null };
   if (path === "/presentation") return { view: "presentation" as const, productId: null };
+  if (path === "/employe") return { view: "employee" as const, productId: null };
+  const payPointMatch = path.match(/^\/payer\/e\/([A-Za-z0-9_-]+)$/);
+  if (payPointMatch) return { view: "payEmployee" as const, productId: payPointMatch[1] };
+  const payMatch = path.match(/^\/payer\/([A-Za-z0-9_-]+)$/);
+  if (payMatch) return { view: "pay" as const, productId: payMatch[1] };
   if (path === "/" || path === "/accueil") return { view: "home" as const, productId: null };
   if (path === "/marche") return { view: "catalog" as const, productId: null };
   if (path === "/promotions") return { view: "promotions" as const, productId: null };
@@ -148,6 +166,51 @@ const produceRainItems = [
   { emoji: "🍅", left: "93%", duration: "12.5s", delay: "3.5s", size: "18px" },
   { emoji: "🥕", left: "58%", duration: "13s", delay: "6s", size: "20px" },
 ];
+
+const christmasSymbols = ["❄", "❅", "❆", "❄", "❅", "❆", "🎄", "🎁", "⭐", "🔔"];
+
+// Deterministic pseudo-random so flakes stay stable across re-renders.
+const christmasFlakes = Array.from({ length: 42 }, (_, index) => {
+  const rand = (seed: number) => {
+    const x = Math.sin(index * 97.13 + seed * 13.7) * 10000;
+    return x - Math.floor(x);
+  };
+  const symbol = christmasSymbols[Math.floor(rand(1) * christmasSymbols.length)];
+  const isEmoji = !symbol.startsWith("❄") && !symbol.startsWith("❅") && !symbol.startsWith("❆");
+  return {
+    symbol,
+    isEmoji,
+    left: `${(rand(2) * 100).toFixed(2)}%`,
+    size: `${Math.round((isEmoji ? 16 : 10) + rand(3) * (isEmoji ? 10 : 16))}px`,
+    duration: `${(9 + rand(4) * 10).toFixed(1)}s`,
+    delay: `-${(rand(5) * 18).toFixed(1)}s`,
+    sway: `${Math.round(20 + rand(6) * 50) * (rand(7) > 0.5 ? 1 : -1)}px`,
+    opacity: (0.55 + rand(8) * 0.45).toFixed(2),
+  };
+});
+
+function ChristmasSnow() {
+  return (
+    <div className="christmas-snow" aria-hidden="true">
+      {christmasFlakes.map((flake, index) => (
+        <span
+          key={index}
+          className={`christmas-flake${flake.isEmoji ? " christmas-flake-emoji" : ""}`}
+          style={{
+            left: flake.left,
+            fontSize: flake.size,
+            animationDuration: flake.duration,
+            animationDelay: flake.delay,
+            "--flake-sway": flake.sway,
+            "--flake-opacity": flake.opacity,
+          } as CSSProperties}
+        >
+          {flake.symbol}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 function ComingSoon({ message, t }: { message: string; t: (text: string) => string }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -207,6 +270,7 @@ function ComingSoon({ message, t }: { message: string; t: (text: string) => stri
         <p>{message || t("Nous mettons les dernières touches. Revenez très vite pour découvrir MARCHA.")}</p>
       </div>
       <audio ref={audioRef} src="/Graphite_and_Glass.mp3" loop preload="auto" />
+      <ChristmasSnow />
       <button type="button" className="launch-screen-sound" aria-pressed={isPlaying} onClick={toggleSound} aria-label={t(isPlaying ? "Couper le son" : "Activer le son")}>
         {isPlaying ? <Volume2 size={17} /> : <VolumeX size={17} />}
       </button>
@@ -544,8 +608,17 @@ function App() {
     }
   };
 
-  if (view === "admin") return <AdminDashboard />;
+  if (view === "admin") return <Suspense fallback={lazyFallback}><AdminDashboard /></Suspense>;
   if (view === "presentation") return <PresentationDeck onExit={goHome} />;
+  if (view === "employee") return <Suspense fallback={lazyFallback}><EmployeeDashboard t={t} onExit={goHome} /></Suspense>;
+  if (view === "payEmployee") {
+    const payPointToken = readLocation().productId;
+    if (payPointToken) return <Suspense fallback={lazyFallback}><EmployeePayPage token={payPointToken} t={t} onExit={goHome} /></Suspense>;
+  }
+  if (view === "pay") {
+    const payToken = readLocation().productId;
+    if (payToken) return <Suspense fallback={lazyFallback}><PaymentReceipt token={payToken} t={t} onExit={goHome} /></Suspense>;
+  }
   if (launchStatus.loaded && !launchStatus.launched) return <ComingSoon message={launchStatus.message} t={t} />;
 
   return (
@@ -721,6 +794,7 @@ function App() {
 
       <Footer showCatalog={showCatalog} showPromotions={showPromotions} goHome={goHome} />
       <StorePlayer t={t} />
+      <ChristmasSnow />
     </div>
     </CartContext.Provider>
     </LanguageContext.Provider>
@@ -728,6 +802,7 @@ function App() {
 }
 
 const storeTracks = [
+  { src: "/Libera - Carol of the Bells (New).mp3", title: "Libera - Carol of the Bells" },
   { src: "/JUL - Bwo.mp3", title: "JUL - Bwo" },
   { src: "/Green_Leaf_Design.mp3", title: "Green Leaf Design" },
   { src: "/The_Architect_s_Desk.mp3", title: "The Architect's Desk" },
@@ -735,8 +810,18 @@ const storeTracks = [
 
 function StorePlayer({ t }: { t: (text: string) => string }) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [trackIndex, setTrackIndex] = useState(0);
+  const playerRef = useRef<HTMLDivElement | null>(null);
+  const [trackIndex, setTrackIndex] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("marcheo-music-track");
+      const index = storeTracks.findIndex((track) => track.src === saved);
+      return index >= 0 ? index : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [playing, setPlaying] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const [volume, setVolume] = useState(() => {
     try {
       const saved = window.localStorage.getItem("marcheo-music-volume");
@@ -781,6 +866,32 @@ function StorePlayer({ t }: { t: (text: string) => string }) {
     setTrackIndex((current) => (current + 1) % storeTracks.length);
   };
 
+  const selectTrack = (index: number) => {
+    setTrackIndex(index);
+    setListOpen(false);
+    try { window.localStorage.setItem("marcheo-music-track", storeTracks[index].src); } catch { /* storage unavailable */ }
+    const audio = audioRef.current;
+    if (audio) {
+      // Start playback inside the click so browsers allow the sound.
+      audio.src = storeTracks[index].src;
+      audio.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    }
+  };
+
+  useEffect(() => {
+    if (!listOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (playerRef.current && !playerRef.current.contains(event.target as Node)) setListOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setListOpen(false); };
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [listOpen]);
+
   useEffect(() => {
     const audio = audioRef.current;
     if (audio && playing) {
@@ -789,7 +900,25 @@ function StorePlayer({ t }: { t: (text: string) => string }) {
   }, [trackIndex, playing]);
 
   return (
-    <div className="store-player">
+    <div className="store-player" ref={playerRef}>
+      {listOpen && (
+        <ul className="store-player-list" role="listbox" aria-label={t("Choisir une musique")}>
+          {storeTracks.map((track, index) => (
+            <li key={track.src}>
+              <button
+                type="button"
+                role="option"
+                aria-selected={index === trackIndex}
+                className={`store-player-list-item${index === trackIndex ? " is-active" : ""}`}
+                onClick={() => selectTrack(index)}
+              >
+                {index === trackIndex && playing ? <Volume2 size={13} /> : <Play size={13} />}
+                <span>{track.title}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <audio
         ref={audioRef}
         src={storeTracks[trackIndex].src}
@@ -801,6 +930,9 @@ function StorePlayer({ t }: { t: (text: string) => string }) {
       <span className="store-player-track">{storeTracks[trackIndex].title}</span>
       <button type="button" className="store-player-skip" onClick={nextTrack} aria-label={t("Piste suivante")}>
         <SkipForward size={14} />
+      </button>
+      <button type="button" className="store-player-skip" onClick={() => setListOpen((open) => !open)} aria-expanded={listOpen} aria-label={t("Choisir une musique")}>
+        <ListMusic size={14} />
       </button>
       <input
         className="store-player-volume"
@@ -816,13 +948,126 @@ function StorePlayer({ t }: { t: (text: string) => string }) {
   );
 }
 
+type WalletTransaction = { id: string; type: string; amountTnd: number; balanceAfterTnd: number; reference: string | null; createdAt: string };
+
+const walletTypeLabels: Record<string, string> = {
+  signup_bonus: "Bonus de bienvenue",
+  recharge_code: "Recharge par code",
+  order_payment: "Paiement de commande",
+  order_refund: "Remboursement",
+  pos_payment: "Paiement QR / NFC",
+  pos_refund: "Remboursement QR / NFC",
+};
+
+function WalletPanel() {
+  const { t } = useLanguage();
+  const [balance, setBalance] = useState<number | null>(null);
+  const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [receiptId, setReceiptId] = useState<string | null>(null);
+
+  const load = async (before?: string) => {
+    try {
+      const params = new URLSearchParams({ limit: "15" });
+      if (before) params.set("before", before);
+      const result = await apiRequest<{ balanceTnd: number; transactions: WalletTransaction[]; nextBefore?: string | null }>(`/api/customer/wallet?${params}`);
+      setBalance(result.balanceTnd);
+      setTransactions((current) => before ? [...current, ...result.transactions] : result.transactions);
+      setNextBefore(result.nextBefore ?? null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t("Le crédit n'a pas pu être chargé."));
+    }
+  };
+
+  const loadMore = async () => {
+    if (!nextBefore) return;
+    setLoadingMore(true);
+    await load(nextBefore);
+    setLoadingMore(false);
+  };
+
+  useEffect(() => { void load(); }, []);
+
+  const redeem = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const result = await apiRequest<{ amountTnd: number; balanceTnd: number }>("/api/customer/wallet/redeem", {
+        method: "POST",
+        body: JSON.stringify({ code }),
+      });
+      setMessage(`${t("Recharge réussie")} : +${formatPrice(result.amountTnd)}`);
+      setCode("");
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t("Le code n'a pas pu être utilisé."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="profile-panel wallet-panel">
+      <div className="wallet-panel-head">
+        <h2>{t("Mon crédit MARCHA")}</h2>
+        <NotificationBell t={t} />
+      </div>
+      <p className="wallet-balance">{balance === null ? "…" : formatPrice(balance)}</p>
+      <p className="profile-empty-note">{t("Payez vos commandes avec votre crédit. Rechargez-le avec un code acheté dans un point Ooredoo ou une boutique.")}</p>
+      <form className="wallet-redeem" onSubmit={redeem}>
+        <label className="checkout-label" htmlFor="wallet-code">{t("Code de recharge")}</label>
+        <div>
+          <input id="wallet-code" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="XXXX-XXXX-XXXX" maxLength={20} autoComplete="off" required />
+          <button className="button button-dark" type="submit" disabled={busy || code.trim().length < 12}>{t(busy ? "Vérification…" : "Recharger")}</button>
+        </div>
+      </form>
+      {message && <p className="wallet-success" role="status">{message}</p>}
+      {error && <p className="checkout-error" role="alert">{error}</p>}
+      {transactions.length > 0 && (
+        <ul className="wallet-history">
+          {transactions.map((transaction) => (
+            <li key={transaction.id}>
+              <button type="button" className="wallet-history-row" onClick={() => setReceiptId(transaction.id)} aria-label={t("Voir le reçu")}>
+                <div><strong>{t(walletTypeLabels[transaction.type] ?? transaction.type)}</strong><span>{new Date(transaction.createdAt).toLocaleDateString("fr-TN")}{transaction.reference && transaction.type !== "recharge_code" ? ` · ${transaction.reference}` : ""}</span></div>
+                <span className={transaction.amountTnd >= 0 ? "wallet-plus" : "wallet-minus"}>{transaction.amountTnd >= 0 ? "+" : "−"}{formatPrice(Math.abs(transaction.amountTnd))}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {nextBefore && (
+        <button type="button" className="button wallet-more" onClick={() => void loadMore()} disabled={loadingMore}>
+          {t(loadingMore ? "Chargement…" : "Voir plus")}
+        </button>
+      )}
+      {receiptId && <ReceiptModal url={`/api/customer/wallet/transactions/${receiptId}/receipt`} t={t} onClose={() => setReceiptId(null)} />}
+    </section>
+  );
+}
+
+/** Sends the customer back to the QR payment page they came from, if any. */
+function returnAfterLogin() {
+  try {
+    const target = window.sessionStorage.getItem("marcha-return-to");
+    window.sessionStorage.removeItem("marcha-return-to");
+    if (target && /^\/payer\/(?:e\/)?[A-Za-z0-9_-]+$/.test(target)) window.location.assign(target);
+  } catch { /* storage unavailable */ }
+}
+
 function AccountPage() {
   const { t } = useLanguage();
   const [formMode, setFormMode] = useState<"login" | "register">("login");
   const [message, setMessage] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [user, setUser] = useState<{ firstName: string; lastName: string; email: string } | null>(null);
+  const [user, setUser] = useState<{ firstName: string; lastName: string; email: string; roles?: string[] } | null>(null);
   const [orders, setOrders] = useState<{ id: string; orderNumber: string; status: string; totalTnd: number; createdAt: string }[]>([]);
   const [rememberMe, setRememberMe] = useState(true);
   const visualRef = useRef<HTMLDivElement | null>(null);
@@ -851,7 +1096,7 @@ function AccountPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    apiRequest<{ user: { firstName: string; lastName: string; email: string } }>("/api/auth/me", { signal: controller.signal })
+    apiRequest<{ user: { firstName: string; lastName: string; email: string; roles?: string[] } }>("/api/auth/me", { signal: controller.signal })
       .then(({ user: current }) => {
         setUser(current);
         return apiRequest<{ orders: typeof orders }>("/api/customer/orders", { signal: controller.signal });
@@ -897,6 +1142,7 @@ function AccountPage() {
         } else {
           setUser(result.user);
           setMessage("Compte créé.");
+          returnAfterLogin();
         }
         return;
       }
@@ -906,6 +1152,7 @@ function AccountPage() {
       });
       setUser(current);
       setMessage(t("Connexion réussie."));
+      returnAfterLogin();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("La connexion a échoué."));
     } finally {
@@ -933,7 +1180,12 @@ function AccountPage() {
         <div className="catalog-topline"><span>{t("VOTRE ESPACE MARCHA")}</span><span>{user.email}</span></div>
         <div className="catalog-title">
           <div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div>
-          <button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button>
+          <div className="profile-actions">
+            {(user.roles?.includes("employee") || user.roles?.includes("admin")) && (
+              <a className="button button-light" href="/employe">{t("Espace employé")} <ArrowRight size={15} /></a>
+            )}
+            <button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button>
+          </div>
         </div>
         <div className="profile-grid">
           <section className="profile-panel">
@@ -950,11 +1202,7 @@ function AccountPage() {
               </div>
             ) : <p className="profile-empty-note">{t("Aucune commande enregistrée.")}</p>}
           </section>
-          <section className="profile-panel">
-            <h2>{t("Moyens de paiement")}</h2>
-            <p className="profile-empty-note">{t("Le paiement par carte bancaire n'est pas encore disponible. Toutes les commandes MARCHA sont réglées en espèces à la livraison.")}</p>
-            <button className="button button-light" type="button" disabled>{t("Ajouter une carte (bientôt disponible)")}</button>
-          </section>
+          <WalletPanel />
         </div>
         {message && <p className="access-message" role="status">{message}</p>}
       </section>
@@ -1606,6 +1854,150 @@ function FavoritesPage({
   );
 }
 
+type PaymentChoice = "wallet" | "qr_nfc" | "card_terminal" | "cash";
+
+/** Shown right after the order is confirmed: the customer chooses how to pay, then confirms. */
+function OrderPaymentChoice({ order, showCatalog, goToAccount }: {
+  order: CustomerOrder;
+  showCatalog: (category?: string) => void;
+  goToAccount: () => void;
+}) {
+  const { t } = useLanguage();
+  const [balance, setBalance] = useState<number | null>(null);
+  const [choice, setChoice] = useState<PaymentChoice | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [done, setDone] = useState<{ method: PaymentChoice; balanceTnd?: number } | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const total = Number(order.totalTnd);
+
+  useEffect(() => {
+    apiRequest<{ balanceTnd: number }>("/api/customer/wallet?limit=5")
+      .then(({ balanceTnd }) => {
+        setBalance(balanceTnd);
+        setChoice((current) => current ?? (balanceTnd >= total ? "wallet" : "qr_nfc"));
+      })
+      .catch(() => {
+        setBalance(null);
+        setChoice((current) => current ?? "qr_nfc");
+      });
+  }, [total]);
+
+  const enough = balance !== null && balance >= total;
+
+  const confirm = async () => {
+    if (!choice) return;
+    setBusy(true);
+    setError("");
+    try {
+      const result = await apiRequest<{ method: PaymentChoice; paid: boolean; balanceTnd?: number }>(`/api/customer/orders/${order.id}/payment-choice`, {
+        method: "POST",
+        body: JSON.stringify({ method: choice }),
+      });
+      setDone({ method: result.method, balanceTnd: result.balanceTnd });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t("Le paiement n'a pas pu être enregistré."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const options: { id: PaymentChoice; title: string; text: string; icon: ReactNode; disabled?: boolean; extra?: ReactNode }[] = [
+    {
+      id: "wallet",
+      title: t("Mon crédit MARCHA"),
+      text: balance === null ? "…" : `${t("Solde")} : ${formatPrice(balance)} · ${t("payé tout de suite")}`,
+      icon: <Wallet size={20} />,
+      disabled: !enough,
+      extra: balance !== null && !enough
+        ? <button type="button" className="pay-choice-link" onClick={goToAccount}>{t("Crédit insuffisant : recharger avec un code")}</button>
+        : null,
+    },
+    {
+      id: "qr_nfc",
+      title: t("QR code ou NFC du livreur"),
+      text: t("À la livraison, scannez le QR code du livreur ou touchez son badge NFC, et payez avec votre crédit."),
+      icon: <QrCode size={20} />,
+    },
+    {
+      id: "card_terminal",
+      title: t("Carte bancaire"),
+      text: t("Sur le terminal de paiement du livreur ou de la boutique."),
+      icon: <CreditCard size={20} />,
+    },
+    {
+      id: "cash",
+      title: t("Espèces"),
+      text: t("Vous payez le livreur à la réception."),
+      icon: <Banknote size={20} />,
+    },
+  ];
+
+  if (done) {
+    const doneText: Record<PaymentChoice, string> = {
+      wallet: t("Payée avec votre crédit MARCHA."),
+      qr_nfc: t("À la livraison, scannez le QR code du livreur ou touchez son badge NFC pour payer."),
+      card_terminal: t("Le livreur vous présentera son terminal de paiement à la livraison."),
+      cash: t("Préparez le montant en espèces pour la livraison."),
+    };
+    return (
+      <section className="checkout-success pay-choice-done" role="status">
+        {done.method === "wallet" ? (
+          <Suspense fallback={<BadgeCheck size={30} />}>
+            <PaymentSuccessAnimation amount={formatPrice(total)} title={t("Paiement réussi !")} subtitle={`${t("Nouveau solde")} : ${formatPrice(done.balanceTnd ?? 0)}`} />
+          </Suspense>
+        ) : <BadgeCheck size={30} />}
+        <span className="eyebrow">{t("Commande confirmée")} · {order.orderNumber}</span>
+        <h2>{done.method === "wallet" ? t("Merci, c'est payé.") : t("Merci pour votre commande.")}</h2>
+        <p>{doneText[done.method]}</p>
+        <p>{t("Total")} : <strong>{formatPrice(total)}</strong></p>
+        {done.method === "qr_nfc" && (
+          <button type="button" className="button button-dark" onClick={() => setScanning(true)}><QrCode size={16} /> {t("Scanner le QR code du livreur")}</button>
+        )}
+        <button className="button" onClick={() => showCatalog()}>{t("Continuer à explorer")} <ArrowRight size={16} /></button>
+        {scanning && <QrScanner t={t} onClose={() => setScanning(false)} />}
+      </section>
+    );
+  }
+
+  return (
+    <section className="pay-choice" aria-labelledby="pay-choice-title">
+      <div className="pay-choice-head">
+        <BadgeCheck size={26} />
+        <div>
+          <span className="eyebrow">{t("Commande enregistrée")} · {order.orderNumber}</span>
+          <h2 id="pay-choice-title">{t("Comment voulez-vous payer ?")}</h2>
+        </div>
+        <strong className="pay-choice-total">{formatPrice(total)}</strong>
+      </div>
+      <div className="pay-choice-list" role="radiogroup" aria-label={t("Mode de paiement")}>
+        {options.map((option) => (
+          <label key={option.id} className={`pay-choice-option ${choice === option.id ? "is-selected" : ""} ${option.disabled ? "is-disabled" : ""}`}>
+            <input type="radio" name="pay-choice" value={option.id} checked={choice === option.id} disabled={option.disabled} onChange={() => setChoice(option.id)} />
+            <span className="pay-choice-icon">{option.icon}</span>
+            <span className="pay-choice-text">
+              <strong>{option.title}</strong>
+              <small>{option.text}</small>
+              {option.extra}
+            </span>
+          </label>
+        ))}
+        <div className="pay-choice-option is-disabled" aria-disabled="true">
+          <span className="pay-choice-icon"><CreditCard size={20} /></span>
+          <span className="pay-choice-text">
+            <strong>{t("Carte bancaire en ligne")}</strong>
+            <small>{t("Bientôt disponible.")}</small>
+          </span>
+        </div>
+      </div>
+      {error && <p className="checkout-error" role="alert">{error}</p>}
+      <button type="button" className="button button-dark checkout-submit" onClick={() => void confirm()} disabled={!choice || busy}>
+        {busy ? t("Enregistrement…") : choice === "wallet" ? `${t("Payer")} ${formatPrice(total)}` : t("Confirmer")} <ArrowRight size={15} />
+      </button>
+    </section>
+  );
+}
+
 function CartPage({
   lines,
   products,
@@ -1642,7 +2034,7 @@ function CartPage({
   const [addressSaving, setAddressSaving] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
-  const [order, setOrder] = useState<CustomerOrder | null>(null);
+  const [order, setOrder] = useState<(CustomerOrder & { paidWithWallet?: boolean; walletBalanceTnd?: number }) | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -1722,7 +2114,8 @@ function CartPage({
       setCheckoutError(t("Choisissez une adresse de livraison enregistrée."));
       return;
     }
-    if (!selectedZoneId || !zones.some((zone) => zone.id === selectedZoneId)) {
+    // The zone is optional; one that is chosen must still be available.
+    if (selectedZoneId && !zones.some((zone) => zone.id === selectedZoneId)) {
       setCheckoutError(t("Choisissez une zone de livraison disponible."));
       return;
     }
@@ -1739,11 +2132,13 @@ function CartPage({
     }
     setPlacingOrder(true);
     try {
-      const result = await apiRequest<{ order: CustomerOrder }>("/api/customer/orders", {
+      const result = await apiRequest<{ order: CustomerOrder & { paidWithWallet?: boolean; walletBalanceTnd?: number } }>("/api/customer/orders", {
         method: "POST",
         body: JSON.stringify({
+          // The customer chooses how to pay on the next screen, once the order exists.
+          paymentMethod: "cash_on_delivery",
           addressId: selectedAddressId,
-          deliveryZoneId: selectedZoneId,
+          deliveryZoneId: selectedZoneId || undefined,
           items: lines.map(({ productId, quantity }) => ({ productId, quantity })),
         }),
       });
@@ -1763,15 +2158,7 @@ function CartPage({
       <div className="catalog-topline"><span>{t("VOTRE COMMANDE")}</span><span>MARCHA <i /> {t("PANIER")}</span></div>
       <div className="catalog-title"><div><span className="eyebrow">{t("Votre sélection")}</span><h1>{t("Mon")} <em>{t("panier.")}</em></h1></div><p>{t("Vérifiez votre commande et confirmez-la avec paiement à la livraison.")}</p></div>
       {order ? (
-        <section className="checkout-success" role="status">
-          <BadgeCheck size={30} />
-          <span className="eyebrow">{t("Commande confirmée")}</span>
-          <h2>{t("Merci pour votre commande.")}</h2>
-          <p>{t("Votre numéro de commande est")} <strong>{order.orderNumber}</strong>.</p>
-          <p>{t("Total confirmé par le serveur")}: <strong>{formatPrice(Number(order.totalTnd))}</strong></p>
-          <p>{t("Paiement à la livraison — aucun paiement en ligne n'a été effectué.")}</p>
-          <button className="button button-dark" onClick={() => showCatalog()}>{t("Continuer à explorer")} <ArrowRight size={16} /></button>
-        </section>
+        <OrderPaymentChoice order={order} showCatalog={showCatalog} goToAccount={goToAccount} />
       ) : lines.length === 0 ? (
         <div className="empty-results cart-empty"><ShoppingCart size={26} /><h2>{t("Votre panier est vide.")}</h2><p>{t("Ajoutez des produits disponibles au panier pour préparer une commande.")}</p><button className="button button-dark" onClick={() => showCatalog()}>{t("Continuer à explorer")} <ArrowRight size={16} /></button></div>
       ) : (
@@ -1855,26 +2242,22 @@ function CartPage({
                   <label className="checkout-label">{t("Région")}<input name="region" defaultValue="Tunis" minLength={2} maxLength={100} required /></label>
                   <button className="button button-dark" type="submit" disabled={addressSaving}>{t(addressSaving ? "Enregistrement…" : "Enregistrer l'adresse")}</button>
                 </form>}
-                <label className="checkout-label" htmlFor="checkout-zone">{t("Zone de livraison")}</label>
+                <label className="checkout-label" htmlFor="checkout-zone">{t("Zone de livraison")} <small>({t("facultatif")})</small></label>
                 {zonesLoading ? <p className="checkout-help">{t("Chargement des zones…")}</p> : zones.length ? (
-                  <select id="checkout-zone" value={selectedZoneId} onChange={(event) => setSelectedZoneId(event.target.value)} required>
+                  <select id="checkout-zone" value={selectedZoneId} onChange={(event) => setSelectedZoneId(event.target.value)}>
+                    <option value="">{t("Sans zone : le livreur vous contacte")}</option>
                     {zones.map((zone) => <option key={zone.id} value={zone.id}>{zone.name}, {zone.city} — {formatPrice(Number(zone.feeTnd))}</option>)}
                   </select>
-                ) : <p className="checkout-help">{t("Aucune zone de livraison n'est disponible.")}</p>}
+                ) : <p className="checkout-help">{t("Pas de zone à choisir : le livreur vous contacte pour la livraison.")}</p>}
                 {zoneError && <p className="checkout-error" role="alert">{zoneError}</p>}
                 {selectedZone && <p className="checkout-help">{t("Frais de livraison")}: {formatPrice(Number(selectedZone.feeTnd))}</p>}
-                <fieldset className="payment-choice">
-                  <legend>{t("Mode de paiement")}</legend>
-                  <label><input type="radio" name="payment" value="cash_on_delivery" checked readOnly /> {t("Espèces à la livraison")}</label>
-                  <small>{t("Seul le paiement à la livraison est proposé. Aucun paiement en ligne.")}</small>
-                </fieldset>
+                <p className="checkout-help">{t("Vous choisirez le mode de paiement juste après : crédit MARCHA, QR / NFC du livreur, carte ou espèces.")}</p>
                 {checkoutError && <p className="checkout-error" role="alert">{checkoutError}</p>}
                 <button className="button button-dark checkout-submit" type="button" onClick={() => void submitOrder()} disabled={
                   placingOrder ||
                   addressesLoading ||
                   zonesLoading ||
                   !selectedAddressId ||
-                  !selectedZoneId ||
                   orderProductIds !== lines.length
                 }>{t(placingOrder ? "Envoi de la commande…" : "Confirmer la commande")} <ArrowRight size={15} /></button>
               </>}

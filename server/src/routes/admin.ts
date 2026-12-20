@@ -6,6 +6,7 @@ import { Router } from "express";
 import multer from "multer";
 import sharp from "sharp";
 import { z } from "zod";
+import { logActivity } from "../activity.js";
 import { config } from "../config.js";
 import { supabase } from "../database.js";
 import { HttpError } from "../http.js";
@@ -14,6 +15,10 @@ import { getPromotionStatus, loadPromotions } from "../promotion-pricing.js";
 import { parseCsvRecords } from "../csv.js";
 import { isProductReadyForPublication } from "../product-readiness.js";
 import { fetchCarrefourPrices } from "../catalog-verification.js";
+import { generateRechargeCode, hashRechargeCode, normalizeRechargeCode } from "../wallet.js";
+import { notify, notifyAdmins } from "../notifications.js";
+import { matchPaymentError, periodRange, tunisDate, type FinancePeriod } from "../payments-core.js";
+import { paymentRequestReceipt } from "../receipts.js";
 
 const router = Router();
 const imageBucket = "marcheo-assets";
@@ -318,9 +323,9 @@ router.get("/dashboard", async (_request, response) => {
       supabase.from("Product").select("id", { count: "exact", head: true }).eq("status", "published"),
       supabase.from("Product").select("id", { count: "exact", head: true }).eq("status", "pending"),
       supabase.from("Order").select("id", { count: "exact", head: true }),
-      supabase.from("Payment").select("amountTnd").eq("status", "paid"),
-      supabase.from("Payment").select("amountTnd,createdAt").eq("status", "paid").gte("createdAt", sevenDaysAgo.toISOString()),
-      supabase.from("Order").select("id,orderNumber,status,totalTnd,createdAt,user:User(firstName,lastName,email)")
+      supabase.from("Payment").select("amountTnd,collectedMethod").eq("status", "paid"),
+      supabase.from("Payment").select("amountTnd,collectedMethod,collectedAt,createdAt").eq("status", "paid").gte("createdAt", sevenDaysAgo.toISOString()),
+      supabase.from("Order").select("id,orderNumber,status,totalTnd,createdAt,user:User!userId(firstName,lastName,email)")
         .order("createdAt", { ascending: false }).limit(8),
       supabase.from("Inventory").select("quantity,reservedQty,lowStockAt,product:Product!inner(id,name,unit,status)")
         .eq("product.status", "published"),
@@ -334,13 +339,18 @@ router.get("/dashboard", async (_request, response) => {
   throwDatabaseError(recentOrders.error, "Could not load recent orders");
   throwDatabaseError(inventories.error, "Could not load inventory");
 
-  const paymentTotal = (paidTotal.data ?? []).reduce((sum, payment) => sum + Number(payment.amountTnd), 0);
+  // Real money only: orders paid with MARCHA credit are virtual money and are counted apart.
+  const isCredit = (payment: { collectedMethod?: string | null }) => payment.collectedMethod === "wallet";
+  const paymentTotal = (paidTotal.data ?? []).filter((payment) => !isCredit(payment))
+    .reduce((sum, payment) => sum + Number(payment.amountTnd), 0);
+  const creditSalesTotal = (paidTotal.data ?? []).filter(isCredit)
+    .reduce((sum, payment) => sum + Number(payment.amountTnd), 0);
   const revenueByDay = Array.from({ length: 7 }, (_, index) => {
     const date = new Date(sevenDaysAgo);
     date.setDate(date.getDate() + index);
-    const key = date.toISOString().slice(0, 10);
+    const key = tunisDate(date);
     const amountTnd = (paidPayments.data ?? [])
-      .filter((payment) => String(payment.createdAt).slice(0, 10) === key)
+      .filter((payment) => !isCredit(payment) && tunisDate(new Date(payment.collectedAt ?? payment.createdAt)) === key)
       .reduce((sum, payment) => sum + Number(payment.amountTnd), 0);
     return { date: key, amountTnd };
   });
@@ -361,7 +371,8 @@ router.get("/dashboard", async (_request, response) => {
       publishedProducts: publishedProducts.count ?? 0,
       pendingProducts: pendingProducts.count ?? 0,
       totalOrders: totalOrders.count ?? 0,
-      revenueTnd: paymentTotal,
+      revenueTnd: Number(paymentTotal.toFixed(3)),
+      creditSalesTnd: Number(creditSalesTotal.toFixed(3)),
       lowStockProducts: lowStock.length,
     },
     revenueByDay,
@@ -1770,7 +1781,7 @@ router.get("/orders", async (request, response) => {
   const status = z.enum(["pending", "confirmed", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"])
     .optional().parse(request.query.status);
   let orderQuery = supabase.from("Order")
-    .select("*, user:User(id,firstName,lastName,email,phone), address:Address(*), items:OrderItem(*), payments:Payment(*)")
+    .select("*, user:User!userId(id,firstName,lastName,email,phone), address:Address(*), items:OrderItem(*), payments:Payment(*)")
     .order("createdAt", { ascending: false }).limit(100);
   if (status) orderQuery = orderQuery.eq("status", status);
   const { data, error } = await orderQuery;
@@ -1799,9 +1810,10 @@ router.patch("/orders/:id/status", async (request, response) => {
   const { status } = z.object({
     status: z.enum(["pending", "confirmed", "preparing", "ready", "out_for_delivery", "delivered", "cancelled"]),
   }).parse(request.body);
-  const { data: order, error: updateError } = await supabase.rpc("transition_order_status", {
+  const { data: order, error: updateError } = await supabase.rpc("transition_order_status_with_refund", {
     p_order_id: id,
     p_new_status: status,
+    p_actor: request.userId,
   });
   if (updateError) {
     if (updateError.message.includes("ORDER_NOT_FOUND")) {
@@ -1816,18 +1828,67 @@ router.patch("/orders/:id/status", async (request, response) => {
     throw new Error(`Could not update order status: ${updateError.message}`);
   }
   if (!order) throw new Error("Could not update order status: no order was returned.");
+  const refundedTnd = Number((order as { refundedTnd?: number }).refundedTnd ?? 0);
+  await logActivity(request, {
+    action: "order_status_changed",
+    entityType: "order",
+    entityId: id,
+    summary: `Commande ${(order as { orderNumber?: string }).orderNumber ?? id} → ${status}${refundedTnd > 0 ? ` (crédit remboursé : ${refundedTnd.toFixed(3)} TND)` : ""}`,
+    details: { status, refundedTnd },
+  });
+  response.json({ order });
+});
+
+router.patch("/orders/:id/assign", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const { employeeId } = z.object({ employeeId: z.string().min(1).max(100).nullable() }).parse(request.body);
+  if (employeeId) {
+    const roleId = await loadEmployeeRoleId();
+    const { data: assignment, error: roleError } = await supabase.from("UserRole").select("userId")
+      .eq("userId", employeeId).eq("roleId", roleId).maybeSingle();
+    throwDatabaseError(roleError, "Could not check employee");
+    if (!assignment) throw new HttpError(404, "EMPLOYEE_NOT_FOUND", "This employee does not exist.");
+  }
+  const { data: order, error } = await supabase.from("Order")
+    .update({ assignedEmployeeId: employeeId, updatedAt: new Date().toISOString() })
+    .eq("id", id).select("id,orderNumber,assignedEmployeeId").maybeSingle();
+  if (error && /assignedEmployeeId/.test(error.message)) {
+    throw new HttpError(503, "PAYMENT_MIGRATION_REQUIRED", "Apply migration 20261220200000_pos_security_finance.sql to assign orders.");
+  }
+  throwDatabaseError(error, "Could not assign order");
+  if (!order) throw new HttpError(404, "ORDER_NOT_FOUND", "This order does not exist.");
+  if (employeeId) {
+    await notify(employeeId, {
+      type: "order_assigned",
+      title: "Nouvelle commande assignée",
+      body: `La commande ${order.orderNumber} vous a été assignée.`,
+      link: "/employe",
+    });
+  }
+  await logActivity(request, {
+    action: "order_assigned",
+    entityType: "order",
+    entityId: id,
+    summary: employeeId ? `Commande ${order.orderNumber} assignée à un employé` : `Commande ${order.orderNumber} désassignée`,
+    details: { employeeId },
+  });
   response.json({ order });
 });
 
 router.get("/customers", async (request, response) => {
   const search = z.string().trim().max(120).optional().parse(request.query.search);
-  const [{ data: assignments, error: assignmentError }, { data: roles, error: roleError }] = await Promise.all([
+  const [{ data: assignments, error: assignmentError }, { data: roles, error: roleError }, { data: employeeRole, error: employeeRoleError }] = await Promise.all([
     supabase.from("UserRole").select("userId,roleId"),
     supabase.from("Role").select("id").eq("name", "customer").maybeSingle(),
+    supabase.from("Role").select("id").eq("name", "employee").maybeSingle(),
   ]);
   throwDatabaseError(assignmentError, "Could not load user role assignments");
   throwDatabaseError(roleError, "Could not load customer role");
+  throwDatabaseError(employeeRoleError, "Could not load employee role");
   const customerRoleId = roles?.id;
+  const employeeIds = new Set((assignments ?? [])
+    .filter((assignment) => employeeRole && assignment.roleId === employeeRole.id)
+    .map((assignment) => assignment.userId));
   const customerIds = (assignments ?? [])
     .filter((assignment) => assignment.roleId === customerRoleId)
     .map((assignment) => assignment.userId);
@@ -1836,7 +1897,7 @@ router.get("/customers", async (request, response) => {
     return;
   }
   const { data: users, error } = await supabase.from("User")
-    .select("id,email,firstName,lastName,phone,isActive,createdAt")
+    .select("id,email,firstName,lastName,phone,isActive,createdAt,walletBalanceTnd")
     .in("id", customerIds).order("createdAt", { ascending: false }).limit(100);
   throwDatabaseError(error, "Could not load customers");
   const matchingUsers = (users ?? []).filter((user) => !search ||
@@ -1851,7 +1912,7 @@ router.get("/customers", async (request, response) => {
   for (const order of orders ?? []) orderCounts.set(order.userId, (orderCounts.get(order.userId) ?? 0) + 1);
   response.json({
     customers: matchingUsers.map((user) => ({
-      ...user, _count: { orders: orderCounts.get(user.id) ?? 0 },
+      ...user, walletBalanceTnd: Number(user.walletBalanceTnd ?? 0), isEmployee: employeeIds.has(user.id), _count: { orders: orderCounts.get(user.id) ?? 0 },
     })),
   });
 });
@@ -1865,6 +1926,442 @@ router.patch("/customers/:id", async (request, response) => {
   throwDatabaseError(error, "Could not update customer");
   if (!customer) throw new HttpError(404, "CUSTOMER_NOT_FOUND", "This customer does not exist.");
   response.json({ customer });
+});
+
+router.patch("/customers/:id/employee", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const { isEmployee } = z.object({ isEmployee: z.boolean() }).parse(request.body);
+  const { data: role, error: roleError } = await supabase.from("Role").select("id").eq("name", "employee").maybeSingle();
+  throwDatabaseError(roleError, "Could not load employee role");
+  if (!role) throw new HttpError(503, "ROLES_NOT_CONFIGURED", "The employee role is missing. Apply the latest database migration.");
+  const { data: user, error: userError } = await supabase.from("User").select("id").eq("id", id).maybeSingle();
+  throwDatabaseError(userError, "Could not load user");
+  if (!user) throw new HttpError(404, "CUSTOMER_NOT_FOUND", "This customer does not exist.");
+  if (isEmployee) {
+    const { error } = await supabase.from("UserRole").upsert({ userId: id, roleId: role.id }, { onConflict: "userId,roleId", ignoreDuplicates: true });
+    throwDatabaseError(error, "Could not grant employee role");
+  } else {
+    const { error } = await supabase.from("UserRole").delete().eq("userId", id).eq("roleId", role.id);
+    throwDatabaseError(error, "Could not remove employee role");
+  }
+  await logActivity(request, {
+    action: isEmployee ? "employee_role_granted" : "employee_role_removed",
+    entityType: "user",
+    entityId: id,
+    summary: isEmployee ? "Accès employé accordé" : "Accès employé retiré",
+  });
+  response.json({ customer: { id, isEmployee } });
+});
+
+async function loadEmployeeRoleId(): Promise<string> {
+  const { data: role, error } = await supabase.from("Role").select("id").eq("name", "employee").maybeSingle();
+  throwDatabaseError(error, "Could not load employee role");
+  if (!role) throw new HttpError(503, "ROLES_NOT_CONFIGURED", "The employee role is missing. Apply the latest database migration.");
+  return role.id;
+}
+
+router.get("/employees", async (_request, response) => {
+  const roleId = await loadEmployeeRoleId();
+  const { data: assignments, error: assignmentError } = await supabase.from("UserRole").select("userId").eq("roleId", roleId);
+  throwDatabaseError(assignmentError, "Could not load employees");
+  const ids = (assignments ?? []).map((assignment) => assignment.userId);
+  if (!ids.length) {
+    response.json({ employees: [] });
+    return;
+  }
+  const [{ data: users, error: userError }, { data: activity, error: activityError }, { data: qrPayments, error: qrError }] = await Promise.all([
+    supabase.from("User").select("id,email,firstName,lastName,phone,isActive,createdAt").in("id", ids).order("createdAt", { ascending: false }),
+    supabase.from("ActivityLog").select("actorUserId,action,createdAt,details").in("actorUserId", ids).order("createdAt", { ascending: false }).limit(5000),
+    supabase.from("PaymentRequest").select("employeeUserId,amountTnd").in("employeeUserId", ids).eq("status", "paid").limit(10000),
+  ]);
+  throwDatabaseError(userError, "Could not load employees");
+  throwDatabaseError(activityError, "Could not load employee activity");
+  throwDatabaseError(qrError, "Could not load QR payments");
+  const stats = new Map<string, { actions: number; lastActivityAt: string | null; collectedTnd: number }>();
+  for (const entry of activity ?? []) {
+    const current = stats.get(entry.actorUserId) ?? { actions: 0, lastActivityAt: null, collectedTnd: 0 };
+    current.actions += 1;
+    current.lastActivityAt ??= entry.createdAt;
+    if (entry.action === "payment_collected") current.collectedTnd += Number((entry.details as { amountTnd?: number })?.amountTnd ?? 0);
+    stats.set(entry.actorUserId, current);
+  }
+  for (const payment of qrPayments ?? []) {
+    const current = stats.get(payment.employeeUserId) ?? { actions: 0, lastActivityAt: null, collectedTnd: 0 };
+    current.collectedTnd += Number(payment.amountTnd);
+    stats.set(payment.employeeUserId, current);
+  }
+  response.json({
+    employees: (users ?? []).map((user) => ({
+      ...user,
+      ...(stats.get(user.id) ?? { actions: 0, lastActivityAt: null, collectedTnd: 0 }),
+    })),
+  });
+});
+
+router.post("/employees", async (request, response) => {
+  const input = z.object({
+    firstName: z.string().trim().min(1).max(80),
+    lastName: z.string().trim().min(1).max(80),
+    email: z.string().trim().toLowerCase().email().max(254),
+    phone: z.string().trim().regex(/^(?:\+216)?[24579]\d{7}$/).optional().or(z.literal("").transform(() => undefined)),
+    password: z.string().min(10).max(128),
+  }).parse(request.body);
+  const roleId = await loadEmployeeRoleId();
+
+  const { data: existing, error: existingError } = await supabase.from("User").select("id").eq("email", input.email).maybeSingle();
+  throwDatabaseError(existingError, "Could not check existing account");
+  if (existing) throw new HttpError(409, "EMAIL_IN_USE", "An account with this email already exists. Use \"Nommer employé\" in Clients instead.");
+
+  const { data: created, error: authError } = await supabase.auth.admin.createUser({
+    email: input.email,
+    password: input.password,
+    email_confirm: true,
+    user_metadata: { firstName: input.firstName, lastName: input.lastName, phone: input.phone ?? null },
+  });
+  if (authError || !created.user) {
+    if (authError?.status === 422) throw new HttpError(409, "EMAIL_IN_USE", "An account with this email already exists.");
+    throw new HttpError(503, "AUTHENTICATION_UNAVAILABLE", "Supabase authentication could not create the account.");
+  }
+
+  const now = new Date().toISOString();
+  const userId = randomUUID();
+  const { error: userError } = await supabase.from("User").insert({
+    id: userId,
+    authUserId: created.user.id,
+    email: input.email,
+    passwordHash: null,
+    firstName: input.firstName,
+    lastName: input.lastName,
+    phone: input.phone ?? null,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now,
+  });
+  if (userError) {
+    await supabase.auth.admin.deleteUser(created.user.id);
+    throw new Error(`Could not create employee profile: ${userError.message}`);
+  }
+  const { error: roleError } = await supabase.from("UserRole").insert({ userId, roleId });
+  if (roleError) {
+    await supabase.from("User").delete().eq("id", userId);
+    await supabase.auth.admin.deleteUser(created.user.id);
+    throw new Error(`Could not assign employee role: ${roleError.message}`);
+  }
+
+  await logActivity(request, {
+    action: "employee_created",
+    entityType: "user",
+    entityId: userId,
+    summary: `Compte employé créé : ${input.firstName} ${input.lastName} (${input.email})`,
+  });
+  await notifyAdmins({
+    type: "employee_changed",
+    title: "Nouveau compte employé",
+    body: `${input.firstName} ${input.lastName}`,
+    link: "/admin",
+  }, request.userId);
+  response.status(201).json({ employee: { id: userId, email: input.email, firstName: input.firstName, lastName: input.lastName } });
+});
+
+router.patch("/employees/:id", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const { isActive } = z.object({ isActive: z.boolean() }).parse(request.body);
+  const { data: user, error } = await supabase.from("User").update({ isActive, updatedAt: new Date().toISOString() })
+    .eq("id", id).select("id,firstName,lastName,isActive").maybeSingle();
+  throwDatabaseError(error, "Could not update employee");
+  if (!user) throw new HttpError(404, "EMPLOYEE_NOT_FOUND", "This employee does not exist.");
+  if (!isActive) {
+    // A suspended employee's open amount can no longer be paid.
+    const { error: cancelError } = await supabase.from("PaymentRequest").update({ status: "cancelled" })
+      .eq("employeeUserId", id).eq("status", "pending");
+    throwDatabaseError(cancelError, "Could not cancel the employee's open payment");
+  }
+  await notifyAdmins({
+    type: "employee_changed",
+    title: isActive ? "Employé réactivé" : "Employé désactivé",
+    body: `${user.firstName} ${user.lastName}`,
+    link: "/admin",
+  }, request.userId);
+  await logActivity(request, {
+    action: isActive ? "employee_reactivated" : "employee_deactivated",
+    entityType: "user",
+    entityId: id,
+    summary: `${isActive ? "Compte réactivé" : "Compte désactivé"} : ${user.firstName} ${user.lastName}`,
+  });
+  response.json({ employee: user });
+});
+
+async function loadEmployee(id: string) {
+  const roleId = await loadEmployeeRoleId();
+  const { data: assignment, error: roleError } = await supabase.from("UserRole").select("userId")
+    .eq("userId", id).eq("roleId", roleId).maybeSingle();
+  throwDatabaseError(roleError, "Could not check employee");
+  if (!assignment) throw new HttpError(404, "EMPLOYEE_NOT_FOUND", "This employee does not exist.");
+  const { data: user, error } = await supabase.from("User").select("id,authUserId,firstName,lastName").eq("id", id).maybeSingle();
+  throwDatabaseError(error, "Could not load employee");
+  if (!user) throw new HttpError(404, "EMPLOYEE_NOT_FOUND", "This employee does not exist.");
+  return user;
+}
+
+router.post("/employees/:id/reset-password", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const { password } = z.object({ password: z.string().min(10).max(128) }).parse(request.body);
+  const employee = await loadEmployee(id);
+  if (!employee.authUserId) throw new HttpError(409, "ACCOUNT_NOT_LINKED", "This account has no sign-in yet.");
+  const { error } = await supabase.auth.admin.updateUserById(employee.authUserId, { password });
+  if (error) throw new HttpError(503, "AUTHENTICATION_UNAVAILABLE", "Supabase authentication could not change the password.");
+  // The password itself is never logged.
+  await logActivity(request, {
+    action: "employee_password_reset",
+    entityType: "user",
+    entityId: id,
+    summary: `Mot de passe réinitialisé : ${employee.firstName} ${employee.lastName}`,
+  });
+  await notifyAdmins({
+    type: "employee_changed",
+    title: "Mot de passe employé réinitialisé",
+    body: `${employee.firstName} ${employee.lastName}`,
+    link: "/admin",
+  }, request.userId);
+  response.json({ ok: true });
+});
+
+router.post("/employees/:id/regenerate-qr", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const employee = await loadEmployee(id);
+  // Cancel the open amount first, then remove the old QR code: printed codes and NFC tags stop working.
+  const { error: cancelError } = await supabase.from("PaymentRequest").update({ status: "cancelled" })
+    .eq("employeeUserId", id).eq("status", "pending");
+  throwDatabaseError(cancelError, "Could not cancel the open payment");
+  const { error } = await supabase.from("EmployeePayPoint").delete().eq("employeeUserId", id);
+  throwDatabaseError(error, "Could not reset the payment QR code");
+  await notify(id, {
+    type: "pay_point_reset",
+    title: "Nouveau QR code de paiement",
+    body: "L'administrateur a remplacé votre QR code. Réimprimez-le et reprogrammez votre badge NFC.",
+    link: "/employe",
+  });
+  await logActivity(request, {
+    action: "employee_qr_regenerated",
+    entityType: "user",
+    entityId: id,
+    summary: `QR code de paiement remplacé : ${employee.firstName} ${employee.lastName}`,
+  });
+  response.json({ ok: true });
+});
+
+// ---------------------------------------------------------------------------
+// Finance: real money and virtual credit, kept apart
+// ---------------------------------------------------------------------------
+
+router.get("/finance", async (request, response) => {
+  const period = z.enum(["today", "7d", "30d", "month"]).default("7d").parse(request.query.period || undefined) as FinancePeriod;
+  const { from, to } = periodRange(period);
+  const { data, error } = await supabase.rpc("finance_summary", { p_from: from.toISOString(), p_to: to.toISOString() });
+  if (error?.code === "PGRST202") {
+    throw new HttpError(503, "PAYMENT_MIGRATION_REQUIRED", "Apply migration 20261220200000_pos_security_finance.sql to see the finance report.");
+  }
+  throwDatabaseError(error, "Could not load the finance report");
+  response.set("Cache-Control", "no-store");
+  response.json({ period, from: from.toISOString(), to: to.toISOString(), summary: data });
+});
+
+router.get("/payment-requests", async (request, response) => {
+  const input = z.object({
+    status: z.enum(["pending", "paid", "cancelled", "expired"]).optional(),
+    employeeId: z.string().min(1).max(100).optional(),
+    before: z.string().datetime({ offset: true }).optional(),
+    limit: z.coerce.number().int().min(5).max(100).default(30),
+  }).parse({
+    status: request.query.status || undefined,
+    employeeId: request.query.employeeId || undefined,
+    before: request.query.before || undefined,
+    limit: request.query.limit || undefined,
+  });
+  let query = supabase.from("PaymentRequest").select("*").order("createdAt", { ascending: false }).limit(input.limit);
+  if (input.status) query = query.eq("status", input.status);
+  if (input.employeeId) query = query.eq("employeeUserId", input.employeeId);
+  if (input.before) query = query.lt("createdAt", input.before);
+  const { data, error } = await query;
+  throwDatabaseError(error, "Could not load QR payments");
+  const rows = data ?? [];
+  const userIds = [...new Set(rows.flatMap((row) => [row.employeeUserId, row.paidByUserId]).filter(Boolean))];
+  const { data: users, error: userError } = userIds.length
+    ? await supabase.from("User").select("id,firstName,lastName").in("id", userIds)
+    : { data: [], error: null };
+  throwDatabaseError(userError, "Could not load names");
+  const names = new Map((users ?? []).map((user) => [user.id, `${user.firstName} ${user.lastName}`.trim()]));
+  response.set("Cache-Control", "no-store");
+  response.json({
+    requests: rows.map((row) => ({
+      id: row.id,
+      amountTnd: Number(row.amountTnd),
+      description: row.description ?? null,
+      orderId: row.orderId ?? null,
+      status: row.status === "pending" && new Date(row.expiresAt).getTime() < Date.now() ? "expired" : row.status,
+      createdAt: row.createdAt,
+      paidAt: row.paidAt ?? null,
+      refundedAt: row.refundedAt ?? null,
+      employeeName: names.get(row.employeeUserId) ?? "Compte supprimé",
+      payerName: row.paidByUserId ? names.get(row.paidByUserId) ?? "Compte supprimé" : null,
+    })),
+    nextBefore: rows.length === input.limit ? rows[rows.length - 1].createdAt : null,
+  });
+});
+
+router.get("/payment-requests/:id/receipt", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const found = await paymentRequestReceipt(id);
+  if (!found) throw new HttpError(404, "RECEIPT_NOT_FOUND", "This receipt does not exist.");
+  response.json({ receipt: found.receipt });
+});
+
+router.post("/payment-requests/:id/refund", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const { data, error } = await supabase.rpc("refund_payment_request", { p_request_id: id, p_actor: request.userId });
+  if (error) {
+    if (error.code === "PGRST202") {
+      throw new HttpError(503, "PAYMENT_MIGRATION_REQUIRED", "Apply migration 20261220200000_pos_security_finance.sql to refund QR payments.");
+    }
+    const match = matchPaymentError(error.message);
+    if (match) throw new HttpError(match.status, match.code, match.message);
+    throw new Error(`Could not refund: ${error.message}`);
+  }
+  const result = data as { requestId: string; customerUserId: string; employeeUserId: string; amountTnd: number; balanceTnd: number };
+  const amount = Number(result.amountTnd);
+  await Promise.all([
+    notify(result.customerUserId, {
+      type: "payment_refunded",
+      title: "Paiement remboursé",
+      body: `${amount.toFixed(3)} TND ont été remis sur votre crédit MARCHA.`,
+      link: "/compte",
+    }),
+    notify(result.employeeUserId, {
+      type: "payment_refunded",
+      title: "Vente remboursée",
+      body: `Une vente QR de ${amount.toFixed(3)} TND a été remboursée par l'administrateur.`,
+      link: "/employe",
+    }),
+  ]);
+  await logActivity(request, {
+    action: "pos_refund",
+    entityType: "payment_request",
+    entityId: result.requestId,
+    summary: `Vente QR remboursée : ${amount.toFixed(3)} TND`,
+    details: { amountTnd: amount, customerUserId: result.customerUserId, employeeUserId: result.employeeUserId },
+  });
+  response.json({ amountTnd: amount });
+});
+
+const alertActions = ["suspicious_activity", "payment_failed", "recharge_failed"];
+
+router.get("/activity", async (request, response) => {
+  const actorId = z.string().min(1).max(100).optional().parse(request.query.actorId || undefined);
+  const role = z.enum(["employee", "admin", "customer"]).optional().parse(request.query.role || undefined);
+  const alerts = request.query.alerts === "1";
+  let query = supabase.from("ActivityLog").select("*").order("createdAt", { ascending: false }).limit(300);
+  if (actorId) query = query.eq("actorUserId", actorId);
+  if (role) query = query.eq("actorRole", role);
+  if (alerts) query = query.in("action", alertActions);
+  const { data: entries, error } = await query;
+  throwDatabaseError(error, "Could not load activity");
+  const actorIds = [...new Set((entries ?? []).map((entry) => entry.actorUserId))];
+  const { data: actors, error: actorError } = actorIds.length
+    ? await supabase.from("User").select("id,firstName,lastName,email").in("id", actorIds)
+    : { data: [], error: null };
+  throwDatabaseError(actorError, "Could not load activity authors");
+  const names = new Map((actors ?? []).map((actor) => [actor.id, `${actor.firstName} ${actor.lastName}`]));
+  response.json({
+    activity: (entries ?? []).map((entry) => ({ ...entry, actorName: names.get(entry.actorUserId) ?? "Compte supprimé" })),
+  });
+});
+
+router.get("/wallet-settings", async (_request, response) => {
+  const { data, error } = await supabase.from("Setting").select("value").eq("key", "wallet").maybeSingle();
+  throwDatabaseError(error, "Could not load credit settings");
+  const value = (data?.value ?? {}) as { signupBonusTnd?: number };
+  response.json({ signupBonusTnd: Number(value.signupBonusTnd ?? 0) });
+});
+
+router.put("/wallet-settings", async (request, response) => {
+  const { signupBonusTnd } = z.object({ signupBonusTnd: z.coerce.number().finite().min(0).max(100000) }).parse(request.body);
+  const { error } = await supabase.from("Setting").upsert({
+    key: "wallet", value: { signupBonusTnd }, updatedAt: new Date().toISOString(),
+  }, { onConflict: "key" });
+  throwDatabaseError(error, "Could not save credit settings");
+  await logActivity(request, {
+    action: "wallet_settings_updated",
+    summary: `Bonus de bienvenue fixé à ${signupBonusTnd.toFixed(3)} TND`,
+    details: { signupBonusTnd },
+  });
+  response.json({ signupBonusTnd });
+});
+
+router.get("/recharge-codes", async (request, response) => {
+  const status = z.enum(["active", "redeemed", "disabled"]).optional().parse(request.query.status || undefined);
+  let query = supabase.from("RechargeCode")
+    .select("id,codeHint,amountTnd,channel,batchLabel,status,redeemedByUserId,redeemedAt,createdAt")
+    .order("createdAt", { ascending: false }).limit(500);
+  if (status) query = query.eq("status", status);
+  const { data: codes, error } = await query;
+  throwDatabaseError(error, "Could not load recharge codes");
+  const redeemerIds = [...new Set((codes ?? []).map((code) => code.redeemedByUserId).filter(Boolean))] as string[];
+  const { data: redeemers, error: redeemerError } = redeemerIds.length
+    ? await supabase.from("User").select("id,firstName,lastName,email").in("id", redeemerIds)
+    : { data: [], error: null };
+  throwDatabaseError(redeemerError, "Could not load code users");
+  const names = new Map((redeemers ?? []).map((user) => [user.id, `${user.firstName} ${user.lastName} (${user.email})`]));
+  response.json({
+    codes: (codes ?? []).map((code) => ({
+      ...code,
+      amountTnd: Number(code.amountTnd),
+      redeemedBy: code.redeemedByUserId ? names.get(code.redeemedByUserId) ?? "—" : null,
+    })),
+  });
+});
+
+router.post("/recharge-codes", async (request, response) => {
+  const input = z.object({
+    count: z.coerce.number().int().min(1).max(500),
+    amountTnd: z.coerce.number().finite().positive().max(10000),
+    channel: z.enum(["ooredoo", "boutique"]),
+    batchLabel: z.string().trim().max(80).optional(),
+  }).parse(request.body);
+  const codes = new Set<string>();
+  while (codes.size < input.count) codes.add(generateRechargeCode());
+  const plainCodes = [...codes];
+  const { error } = await supabase.from("RechargeCode").insert(plainCodes.map((code) => ({
+    codeHash: hashRechargeCode(code),
+    codeHint: normalizeRechargeCode(code).slice(-4),
+    amountTnd: input.amountTnd,
+    channel: input.channel,
+    batchLabel: input.batchLabel || null,
+    createdByUserId: request.userId,
+  })));
+  throwDatabaseError(error, "Could not create recharge codes");
+  await logActivity(request, {
+    action: "recharge_codes_created",
+    summary: `${input.count} code(s) ${input.channel} de ${input.amountTnd.toFixed(3)} TND créés${input.batchLabel ? ` · lot « ${input.batchLabel} »` : ""}`,
+    details: input,
+  });
+  // The plain codes are only returned now: the database keeps their hashes only.
+  response.status(201).json({ codes: plainCodes, amountTnd: input.amountTnd, channel: input.channel, batchLabel: input.batchLabel ?? "" });
+});
+
+router.patch("/recharge-codes/:id", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  z.object({ status: z.literal("disabled") }).parse(request.body);
+  const { data: code, error } = await supabase.from("RechargeCode").update({ status: "disabled" })
+    .eq("id", id).eq("status", "active").select("id,codeHint,amountTnd").maybeSingle();
+  throwDatabaseError(error, "Could not disable recharge code");
+  if (!code) throw new HttpError(409, "CODE_NOT_ACTIVE", "Only unused codes can be disabled.");
+  await logActivity(request, {
+    action: "recharge_code_disabled",
+    entityType: "recharge_code",
+    entityId: id,
+    summary: `Code …${code.codeHint} (${Number(code.amountTnd).toFixed(3)} TND) désactivé`,
+  });
+  response.json({ code });
 });
 
 router.get("/settings", async (_request, response) => {

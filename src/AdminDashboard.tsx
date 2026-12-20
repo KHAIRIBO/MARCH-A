@@ -4,6 +4,7 @@ import {
   Boxes,
   ClipboardList,
   FolderTree,
+  History,
   LayoutDashboard,
   LogOut,
   Package,
@@ -16,16 +17,20 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserCog,
   Users,
+  Wallet,
+  Landmark,
   X,
 } from "lucide-react";
 import { apiRequest } from "./api";
 import { formatPrice } from "./data";
 import AdminCategoriesPanel from "./AdminCategoriesPanel";
 import AdminPromotionsPanel from "./AdminPromotionsPanel";
+import { AdminActivityPanel, AdminEmployeesPanel, AdminFinancePanel, AdminWalletPanel } from "./AdminStaffPanels";
 import "./admin.css";
 
-type AdminSection = "dashboard" | "products" | "categories" | "promotions" | "inventory" | "suppliers" | "orders" | "customers" | "delivery" | "settings";
+type AdminSection = "dashboard" | "products" | "categories" | "promotions" | "inventory" | "suppliers" | "orders" | "customers" | "employees" | "activity" | "wallet" | "finance" | "delivery" | "settings";
 type AdminUser = { id: string; email: string; firstName: string; lastName: string; roles: string[] };
 type Category = { id: string; name: string; slug: string; imageUrl: string | null; description?: string | null; isVisible?: boolean; sortOrder?: number; parentId?: string | null; _count?: { products: number } };
 type Supplier = { id: string; name: string; email: string | null; phone: string | null; status: string; _count?: { products: number } };
@@ -84,6 +89,7 @@ type Dashboard = {
     pendingProducts: number;
     totalOrders: number;
     revenueTnd: number;
+    creditSalesTnd?: number;
     lowStockProducts: number;
   };
   revenueByDay: { date: string; amountTnd: number }[];
@@ -130,6 +136,10 @@ const sections: { id: AdminSection; label: string; icon: typeof LayoutDashboard 
   { id: "suppliers", label: "Fournisseurs", icon: Store },
   { id: "orders", label: "Commandes", icon: ClipboardList },
   { id: "customers", label: "Clients", icon: Users },
+  { id: "employees", label: "Employés", icon: UserCog },
+  { id: "activity", label: "Journal", icon: History },
+  { id: "wallet", label: "Crédit", icon: Wallet },
+  { id: "finance", label: "Finances", icon: Landmark },
   { id: "delivery", label: "Livraison", icon: Truck },
   { id: "settings", label: "Paramètres", icon: Settings },
 ];
@@ -200,6 +210,7 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [activityActorId, setActivityActorId] = useState("");
   const [loginBusy, setLoginBusy] = useState(false);
   const [productSearch, setProductSearch] = useState("");
   const [productStatus, setProductStatus] = useState("");
@@ -221,10 +232,11 @@ export default function AdminDashboard() {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [inventory, setInventory] = useState<Record<string, unknown>[]>([]);
   const [orders, setOrders] = useState<Record<string, unknown>[]>([]);
+  const [staff, setStaff] = useState<{ id: string; firstName: string; lastName: string; isActive: boolean }[]>([]);
   const [customers, setCustomers] = useState<Record<string, unknown>[]>([]);
   const [deliveryZones, setDeliveryZones] = useState<DeliveryZone[]>([]);
   const [settings, setSettings] = useState({ storeName: "MARCHA", currency: "TND", countryCode: "TN", lowStockThreshold: 5, launchEnabled: true, comingSoonMessage: "" });
-  const [zoneDraft, setZoneDraft] = useState({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "" });
+  const [zoneDraft, setZoneDraft] = useState({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "", isActive: true });
   const [draft, setDraft] = useState<ProductDraft | null>(null);
   const [saving, setSaving] = useState(false);
   const [productCsv, setProductCsv] = useState<File | null>(null);
@@ -296,7 +308,7 @@ export default function AdminDashboard() {
       } else if (target === "delivery") {
         const result = await apiRequest<{ zones: DeliveryZone[] }>("/api/admin/delivery-zones");
         setDeliveryZones(result.zones);
-      } else if (target === "promotions") {
+      } else if (target === "promotions" || target === "employees" || target === "activity" || target === "wallet" || target === "finance") {
         return;
       } else {
         const result = await apiRequest<{ settings: { key: string; value: Record<string, unknown> }[] }>("/api/admin/settings");
@@ -1039,6 +1051,39 @@ export default function AdminDashboard() {
     }
   };
 
+  useEffect(() => {
+    if (section !== "orders") return;
+    apiRequest<{ employees: { id: string; firstName: string; lastName: string; isActive: boolean }[] }>("/api/admin/employees")
+      .then((result) => setStaff(result.employees))
+      .catch(() => setStaff([]));
+  }, [section]);
+
+  const assignOrder = async (orderId: string, employeeId: string) => {
+    try {
+      await apiRequest(`/api/admin/orders/${orderId}/assign`, {
+        method: "PATCH",
+        body: JSON.stringify({ employeeId: employeeId || null }),
+      });
+      setNotice(employeeId ? "Commande assignée : l’employé a reçu une notification." : "Commande désassignée.");
+      await loadSection("orders");
+    } catch (requestError) {
+      setError(messageOf(requestError));
+    }
+  };
+
+  const updateEmployee = async (customerId: string, isEmployee: boolean) => {
+    try {
+      await apiRequest(`/api/admin/customers/${customerId}/employee`, {
+        method: "PATCH",
+        body: JSON.stringify({ isEmployee }),
+      });
+      setNotice(isEmployee ? "Accès employé accordé." : "Accès employé retiré.");
+      await loadSection("customers");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Le rôle n’a pas pu être modifié.");
+    }
+  };
+
   const updateCustomer = async (customerId: string, isActive: boolean) => {
     try {
       await apiRequest(`/api/admin/customers/${customerId}`, {
@@ -1061,12 +1106,14 @@ export default function AdminDashboard() {
           name: zoneDraft.name,
           city: zoneDraft.city,
           feeTnd: Number(zoneDraft.feeTnd),
-          isActive: false,
+          isActive: zoneDraft.isActive,
           postalCodes: zoneDraft.postalCodes.split(",").map((code) => code.trim()).filter(Boolean),
         }),
       });
-      setZoneDraft({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "" });
-      setNotice("Zone de livraison créée. Elle reste inactive jusqu’à son activation.");
+      setNotice(zoneDraft.isActive
+        ? "Zone de livraison créée et active : les clients peuvent la choisir au paiement."
+        : "Zone de livraison créée, inactive : cliquez sur « Activer » pour la proposer aux clients.");
+      setZoneDraft({ name: "", city: "Tunis", feeTnd: "0", postalCodes: "", isActive: true });
       await loadSection("delivery");
     } catch (requestError) {
       setError(messageOf(requestError));
@@ -1220,11 +1267,15 @@ export default function AdminDashboard() {
             </section>}
             {section === "categories" && <AdminCategoriesPanel categories={categories} onReload={() => loadSection("categories")} onError={setError} onNotice={setNotice} />}
             {section === "promotions" && <AdminPromotionsPanel onError={setError} onNotice={setNotice} />}
+            {section === "employees" && <AdminEmployeesPanel onError={setError} onNotice={setNotice} onShowActivity={(employeeId) => { setActivityActorId(employeeId); void loadSection("activity"); }} />}
+            {section === "activity" && <AdminActivityPanel onError={setError} onNotice={setNotice} initialActorId={activityActorId} />}
+            {section === "wallet" && <AdminWalletPanel onError={setError} onNotice={setNotice} />}
+            {section === "finance" && <AdminFinancePanel onError={setError} onNotice={setNotice} />}
             {section === "inventory" && <section className="admin-panel"><h2>Inventaire</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Produit</th><th>Quantité</th><th>Réservé</th><th>Disponible</th><th>Seuil bas</th><th>Action</th></tr></thead><tbody>{inventory.map((entry) => { const product = entry.product as { id: string; name: string; unit: string }; return <tr key={product.id}><td>{product.name}</td><td><input className="admin-stock-input" type="number" min={Number(entry.reservedQty)} step="0.001" defaultValue={String(entry.quantity)} aria-label={`Quantité ${product.name}`} onBlur={(event) => { if (Number(event.target.value) !== Number(entry.quantity)) void updateInventory({ ...entry, quantity: event.target.value }); }} /> {product.unit}</td><td>{String(entry.reservedQty)}</td><td>{String(entry.availableQuantity)} {product.unit}</td><td>{String(entry.lowStockAt)}</td><td><span className={entry.isLowStock ? "admin-status rejected" : "admin-status published"}>{entry.isLowStock ? "Stock faible" : "OK"}</span></td></tr>; })}{!inventory.length && <tr><td colSpan={6}>Aucun stock enregistré.</td></tr>}</tbody></table></div></section>}
             {section === "suppliers" && <section className="admin-panel"><h2>Fournisseurs</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Entreprise</th><th>Contact</th><th>Statut</th><th>Produits</th><th>Validation</th></tr></thead><tbody>{suppliers.map((supplier) => <tr key={supplier.id}><td>{supplier.name}</td><td>{supplier.email ?? supplier.phone ?? "—"}</td><td><span className={`admin-status ${supplier.status}`}>{supplier.status}</span></td><td>{supplier._count?.products ?? 0}</td><td>{supplier.status === "pending" && <><button className="admin-text-button" onClick={() => void updateSupplier(supplier, "approved")}>Approuver</button><button className="admin-text-button danger" onClick={() => void updateSupplier(supplier, "rejected")}>Refuser</button></>}</td></tr>)}</tbody></table></div></section>}
-            {section === "orders" && <section className="admin-panel"><h2>Commandes</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Numéro</th><th>Client</th><th>Date</th><th>Total</th><th>Statut</th><th>Étape suivante</th></tr></thead><tbody>{orders.map((entry) => { const status = String(entry.status); const next = allowedOrderTransitions[status] ?? []; return <tr key={String(entry.id)}><td>{String(entry.orderNumber)}</td><td>{String((entry.user as { email?: string })?.email ?? "—")}</td><td>{new Date(String(entry.createdAt)).toLocaleDateString("fr-TN")}</td><td>{formatPrice(Number(entry.totalTnd))}</td><td>{status}</td><td>{next.map((nextStatus) => <button key={nextStatus} className={`admin-text-button ${nextStatus === "cancelled" ? "danger" : ""}`} onClick={() => void updateOrder(String(entry.id), nextStatus)}>{nextStatus}</button>)}</td></tr>; })}</tbody></table></div></section>}
-            {section === "customers" && <section className="admin-panel"><h2>Clients</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>Commandes</th><th>Accès</th></tr></thead><tbody>{customers.map((entry) => <tr key={String(entry.id)}><td>{String(entry.firstName)} {String(entry.lastName)}</td><td>{String(entry.email)}</td><td>{String(entry.phone ?? "—")}</td><td>{String((entry._count as { orders: number })?.orders ?? 0)}</td><td><button className="admin-text-button" onClick={() => void updateCustomer(String(entry.id), !Boolean(entry.isActive))}>{entry.isActive ? "Désactiver" : "Réactiver"}</button></td></tr>)}</tbody></table></div></section>}
-            {section === "delivery" && <section className="admin-panel"><h2>Zones de livraison</h2><p>Les nouvelles zones restent inactives jusqu’à activation explicite.</p><form className="admin-zone-form" onSubmit={saveDeliveryZone}><label>Nom<input value={zoneDraft.name} onChange={(event) => setZoneDraft({ ...zoneDraft, name: event.target.value })} minLength={2} required /></label><label>Ville<input value={zoneDraft.city} onChange={(event) => setZoneDraft({ ...zoneDraft, city: event.target.value })} required /></label><label>Frais (TND)<input type="number" min="0" step="0.001" value={zoneDraft.feeTnd} onChange={(event) => setZoneDraft({ ...zoneDraft, feeTnd: event.target.value })} required /></label><label>Codes postaux (virgules)<input value={zoneDraft.postalCodes} onChange={(event) => setZoneDraft({ ...zoneDraft, postalCodes: event.target.value })} placeholder="1000, 2000" /></label><button className="admin-primary"><Plus size={16} /> Ajouter la zone</button></form><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Zone</th><th>Ville</th><th>Frais</th><th>Codes postaux</th><th>Commandes</th><th>État</th></tr></thead><tbody>{deliveryZones.map((zone) => <tr key={zone.id}><td>{zone.name}</td><td>{zone.city}</td><td>{formatPrice(zone.feeTnd)}</td><td>{zone.postalCodes.join(", ") || "—"}</td><td>{zone._count?.orders ?? 0}</td><td><button className="admin-text-button" onClick={() => void updateZone(zone)}>{zone.isActive ? "Désactiver" : "Activer"}</button></td></tr>)}</tbody></table></div></section>}
+            {section === "orders" && <section className="admin-panel"><h2>Commandes</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Numéro</th><th>Client</th><th>Date</th><th>Total</th><th>Statut</th><th>Employé</th><th>Étape suivante</th></tr></thead><tbody>{orders.map((entry) => { const status = String(entry.status); const next = allowedOrderTransitions[status] ?? []; return <tr key={String(entry.id)}><td>{String(entry.orderNumber)}</td><td>{String((entry.user as { email?: string })?.email ?? "—")}</td><td>{new Date(String(entry.createdAt)).toLocaleDateString("fr-TN")}</td><td>{formatPrice(Number(entry.totalTnd))}</td><td>{status}{entry.deliveryFailedAt && status !== "delivered" ? <small className="admin-delivery-failed">Non livrée : {String(entry.deliveryFailureReason ?? "")}</small> : null}{entry.deliveredAt ? <small className="admin-delivery-ok">Livrée le {new Date(String(entry.deliveredAt)).toLocaleString("fr-TN", { dateStyle: "short", timeStyle: "short" })}</small> : null}</td><td><select className="admin-inline-select" aria-label={`Employé pour ${String(entry.orderNumber)}`} value={String(entry.assignedEmployeeId ?? "")} onChange={(event) => void assignOrder(String(entry.id), event.target.value)}><option value="">Non assignée</option>{staff.filter((member) => member.isActive || member.id === entry.assignedEmployeeId).map((member) => <option key={member.id} value={member.id}>{member.firstName} {member.lastName}</option>)}</select></td><td>{next.map((nextStatus) => <button key={nextStatus} className={`admin-text-button ${nextStatus === "cancelled" ? "danger" : ""}`} onClick={() => void updateOrder(String(entry.id), nextStatus)}>{nextStatus}</button>)}</td></tr>; })}</tbody></table></div></section>}
+            {section === "customers" && <section className="admin-panel"><h2>Clients</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Nom</th><th>E-mail</th><th>Téléphone</th><th>Commandes</th><th>Crédit</th><th>Employé</th><th>Accès</th></tr></thead><tbody>{customers.map((entry) => <tr key={String(entry.id)}><td>{String(entry.firstName)} {String(entry.lastName)}</td><td>{String(entry.email)}</td><td>{String(entry.phone ?? "—")}</td><td>{String((entry._count as { orders: number })?.orders ?? 0)}</td><td>{formatPrice(Number(entry.walletBalanceTnd ?? 0))}</td><td><button className="admin-text-button" onClick={() => void updateEmployee(String(entry.id), !Boolean(entry.isEmployee))}>{entry.isEmployee ? "Retirer l’accès employé" : "Nommer employé"}</button></td><td><button className="admin-text-button" onClick={() => void updateCustomer(String(entry.id), !Boolean(entry.isActive))}>{entry.isActive ? "Désactiver" : "Réactiver"}</button></td></tr>)}</tbody></table></div></section>}
+            {section === "delivery" && <section className="admin-panel"><h2>Zones de livraison</h2><p>Seules les zones <strong>actives</strong> sont proposées aux clients au moment de commander.</p>{deliveryZones.length > 0 && !deliveryZones.some((zone) => zone.isActive) && <p className="admin-notice-warning" role="status">Aucune zone n’est active : les clients ne peuvent pas commander. Cliquez sur « Activer » sur au moins une zone.</p>}<form className="admin-zone-form" onSubmit={saveDeliveryZone}><label>Nom<input value={zoneDraft.name} onChange={(event) => setZoneDraft({ ...zoneDraft, name: event.target.value })} minLength={2} required /></label><label>Ville<input value={zoneDraft.city} onChange={(event) => setZoneDraft({ ...zoneDraft, city: event.target.value })} required /></label><label>Frais (TND)<input type="number" min="0" step="0.001" value={zoneDraft.feeTnd} onChange={(event) => setZoneDraft({ ...zoneDraft, feeTnd: event.target.value })} required /></label><label>Codes postaux (virgules)<input value={zoneDraft.postalCodes} onChange={(event) => setZoneDraft({ ...zoneDraft, postalCodes: event.target.value })} placeholder="1000, 2000" /></label><label className="admin-checkbox-label"><input type="checkbox" checked={zoneDraft.isActive} onChange={(event) => setZoneDraft({ ...zoneDraft, isActive: event.target.checked })} /> Active tout de suite</label><button className="admin-primary"><Plus size={16} /> Ajouter la zone</button></form><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Zone</th><th>Ville</th><th>Frais</th><th>Codes postaux</th><th>Commandes</th><th>État</th></tr></thead><tbody>{deliveryZones.map((zone) => <tr key={zone.id}><td>{zone.name}</td><td>{zone.city}</td><td>{formatPrice(zone.feeTnd)}</td><td>{zone.postalCodes.join(", ") || "—"}</td><td>{zone._count?.orders ?? 0}</td><td className="admin-row-actions"><span className={`admin-zone-state ${zone.isActive ? "is-active" : ""}`}>{zone.isActive ? "Active" : "Inactive"}</span><button className={`admin-text-button ${zone.isActive ? "danger" : ""}`} onClick={() => void updateZone(zone)}>{zone.isActive ? "Désactiver" : "Activer"}</button></td></tr>)}</tbody></table></div></section>}
             {section === "settings" && <section className="admin-panel"><h2>Paramètres du magasin</h2><form className="admin-settings-form" onSubmit={saveSettings}><label>Nom affiché<input value={settings.storeName} onChange={(event) => setSettings({ ...settings, storeName: event.target.value })} minLength={2} required /></label><label>Devise<input value="TND" readOnly /></label><label>Pays<input value="TN" readOnly /></label><label>Seuil de stock faible<input type="number" min="0" value={settings.lowStockThreshold} onChange={(event) => setSettings({ ...settings, lowStockThreshold: Number(event.target.value) })} required /></label><button className="admin-primary">Enregistrer les paramètres</button></form>
               <div className="admin-launch-panel">
                 <h3>Lancement du site</h3>
@@ -1278,7 +1329,8 @@ function DashboardView({ data }: { data: Dashboard }) {
     ["Produits publiés", data.metrics.publishedProducts],
     ["En attente", data.metrics.pendingProducts],
     ["Commandes", data.metrics.totalOrders],
-    ["Revenus encaissés", formatPrice(data.metrics.revenueTnd)],
+    ["Argent encaissé (espèces + carte)", formatPrice(data.metrics.revenueTnd)],
+    ["Ventes payées en crédit (virtuel)", formatPrice(data.metrics.creditSalesTnd ?? 0)],
     ["Stocks faibles", data.metrics.lowStockProducts],
   ];
   const maxRevenue = Math.max(...data.revenueByDay.map((item) => item.amountTnd), 1);
@@ -1286,7 +1338,7 @@ function DashboardView({ data }: { data: Dashboard }) {
     <>
       <div className="admin-metric-grid">{metrics.map(([label, value]) => <article className="admin-metric" key={String(label)}><span>{label}</span><strong>{value}</strong></article>)}</div>
       <div className="admin-dashboard-grid">
-        <section className="admin-panel"><h2>Revenus payés · 7 jours</h2><div className="admin-bars">{data.revenueByDay.map((day) => <div className="admin-bar-column" key={day.date}><span>{formatPrice(day.amountTnd)}</span><i style={{ height: `${Math.max(4, day.amountTnd / maxRevenue * 100)}%` }} /><small>{new Date(day.date).toLocaleDateString("fr-TN", { weekday: "short" })}</small></div>)}</div></section>
+        <section className="admin-panel"><h2>Argent encaissé · 7 jours</h2><div className="admin-bars">{data.revenueByDay.map((day) => <div className="admin-bar-column" key={day.date}><span>{formatPrice(day.amountTnd)}</span><i style={{ height: `${Math.max(4, day.amountTnd / maxRevenue * 100)}%` }} /><small>{new Date(day.date).toLocaleDateString("fr-TN", { weekday: "short" })}</small></div>)}</div></section>
         <section className="admin-panel"><h2>Stocks faibles</h2>{data.lowStock.map((item) => <p className="admin-list-row" key={item.productId}>{item.name}<strong>{item.availableQuantity} {item.unit}</strong></p>)}{!data.lowStock.length && <p>Aucun stock faible enregistré.</p>}</section>
       </div>
       <section className="admin-panel"><h2>Commandes récentes</h2><div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>Commande</th><th>Client</th><th>Statut</th><th>Total</th></tr></thead><tbody>{data.recentOrders.map((order) => <tr key={order.id}><td>{order.orderNumber}</td><td>{order.customer} · {order.email}</td><td>{order.status}</td><td>{formatPrice(order.totalTnd)}</td></tr>)}</tbody></table></div></section>

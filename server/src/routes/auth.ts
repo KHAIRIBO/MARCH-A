@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import type { AuthUser } from "@supabase/supabase-js";
+import { logLogin } from "../activity.js";
 import {
   createCustomerProfile,
   findAppUserByAuthId,
@@ -151,6 +152,7 @@ router.post("/login", loginLimiter, async (request, response) => {
   }
   const roles = await loadRoleNames(user.id);
   setSessionCookies(response, data.session);
+  await logLogin(user.id, roles);
   response.json({
     user: {
       id: user.id,

@@ -126,6 +126,10 @@ export async function createCustomerProfile(
     throw new Error(`Could not assign customer role: ${assignmentError.message}`);
   }
 
+  // The account still works if the bonus cannot be granted; it is logged for follow-up.
+  const { error: bonusError } = await supabase.rpc("grant_signup_bonus", { p_user_id: user.id });
+  if (bonusError) console.error("Could not grant the welcome bonus:", bonusError.message);
+
   return user;
 }
 

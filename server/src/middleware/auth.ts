@@ -108,6 +108,15 @@ export const requireUser: RequestHandler = async (request, response, next) => {
   }
 };
 
+export const requireEmployee: RequestHandler = (request, _response, next) => {
+  const roles = request.roleNames ?? [];
+  if (!request.userId || !(roles.includes("employee") || roles.includes("admin"))) {
+    next(new HttpError(403, "EMPLOYEE_REQUIRED", "Employee access is required."));
+    return;
+  }
+  next();
+};
+
 export const requireAdmin: RequestHandler = (request, _response, next) => {
   if (!request.userId || !request.roleNames?.includes("admin")) {
     next(new HttpError(403, "ADMIN_REQUIRED", "Administrator access is required."));

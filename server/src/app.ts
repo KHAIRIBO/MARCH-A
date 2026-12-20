@@ -11,6 +11,9 @@ import adminRouter from "./routes/admin.js";
 import authRouter from "./routes/auth.js";
 import catalogRouter from "./routes/catalog.js";
 import customerRouter from "./routes/customer.js";
+import employeeRouter from "./routes/employee.js";
+import notificationsRouter from "./routes/notifications.js";
+import payRouter from "./routes/pay.js";
 import { adminPromotionsRouter, publicPromotionsRouter } from "./routes/promotions.js";
 import supplierRouter from "./routes/suppliers.js";
 
@@ -59,9 +62,12 @@ app.use("/uploads", express.static(config.uploadDirectory, {
 }));
 
 app.use("/api/auth", authRouter);
+app.use("/api/notifications", notificationsRouter);
 app.use("/api", catalogRouter);
 app.use("/api/suppliers", supplierRouter);
 app.use("/api/customer", customerRouter);
+app.use("/api/employee", employeeRouter);
+app.use("/api/pay", payRouter);
 app.use("/api/promotions", publicPromotionsRouter);
 app.use("/api/admin/promotions", adminPromotionsRouter);
 app.use("/api/admin", adminRouter);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { supabase } from "./database.js";
 
 const now = new Date().toISOString();
-const roles = ["admin", "supplier", "customer"].map((name) => ({
+const roles = ["admin", "supplier", "customer", "employee"].map((name) => ({
   id: randomUUID(),
   name,
   createdAt: now,

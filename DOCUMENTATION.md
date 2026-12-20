@@ -1,6 +1,6 @@
 # MARCHA — Documentation technique
 
-Documentation de l'architecture et du fonctionnement complet du site. Pour l'installation et le déploiement, voir [README.md](README.md).
+Documentation de l'architecture et du fonctionnement complet du site. Pour l'installation et le déploiement, voir [README.md](README.md). Pour le crédit, la caisse employé (QR / NFC) et les finances, voir [PAYMENTS.md](PAYMENTS.md).
 
 MARCHA (anciennement « MARCHÉO ») est une marketplace alimentaire/épicerie en ligne pour le Grand Tunis. Le dépôt contient à la fois le frontend et le backend.
 
@@ -195,6 +195,8 @@ Toutes les erreurs passent par un gestionnaire central (`http.ts`) qui renvoie `
 | `npm run dev` | Lance l'API (port 4000) et le frontend (port 5173) en parallèle |
 | `npm run build` | Vérifie les types puis construit le site statique dans `dist/` |
 | `npm start` | Lance uniquement l'API (usage production hors Vercel) |
+| `npm run test:server` | Tests unitaires du serveur |
+| `npm run audit:security` | Audit de sécurité en lecture seule avec la clé publique (voir PAYMENTS.md) |
 | `npm run db:seed` | Initialise les rôles/catégories de base, promeut `ADMIN_EMAIL` en admin |
 | `npm run db:seed:categories -- --apply` | Importe les catégories tunisiennes + photos CC0 |
 | `npm run db:seed:products -- --apply` | Importe le catalogue de 102 produits tunisiens (brouillons) |
