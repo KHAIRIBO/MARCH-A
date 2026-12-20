@@ -32,6 +32,7 @@ const functions: [string, Record<string, unknown>][] = [
   ["refund_order_wallet", {}],
   ["employee_confirm_delivery", { p_order_id: fake, p_employee_id: fake, p_delivered: false, p_reason: "test", p_is_admin: false }],
   ["employee_collect_payment_request", { p_request_id: fake, p_employee_id: fake, p_method: "cash" }],
+  ["apply_shop_sale_stock", { p_request_id: fake }],
   ["transition_order_status", { p_order_id: fake, p_new_status: "delivered" }],
   ["transition_order_status_with_refund", { p_order_id: fake, p_new_status: "delivered", p_actor: fake }],
   ["finance_summary", { p_from: "2026-01-01T00:00:00Z", p_to: "2026-01-02T00:00:00Z" }],

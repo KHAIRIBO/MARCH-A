@@ -7,6 +7,7 @@ import { HttpError } from "../http.js";
 import { requireUser } from "../middleware/auth.js";
 import { notify } from "../notifications.js";
 import { matchPaymentError, receiptReference } from "../payments-core.js";
+import { applyShopSaleStock } from "../shop-products.js";
 
 // Payment page behind the employee's QR code / NFC tag. It shows the order
 // number, items and amounts, but no name, address or phone number.
@@ -67,7 +68,8 @@ const isCashCardMissing = (error: { message?: string } | null) => Boolean(error?
 async function latestRequest(employeeId: string) {
   const query = (columns: string) => supabase.from("PaymentRequest").select(columns)
     .eq("employeeUserId", employeeId).order("createdAt", { ascending: false }).limit(1);
-  let result = await query(`${requestColumns},customerChoice`);
+  let result = await query(`${requestColumns},customerChoice,items`);
+  if (result.error && /items/.test(result.error.message)) result = await query(`${requestColumns},customerChoice`);
   if (isCashCardMissing(result.error)) result = await query(requestColumns);
   return result as unknown as { data: Record<string, any>[] | null; error: { message: string } | null };
 }
@@ -98,6 +100,12 @@ router.get("/employee/:token", async (request, response) => {
     items = (orderItems ?? []).map((item) => ({
       id: item.id, productName: item.productName, unit: item.unit,
       quantity: Number(item.quantity), lineTotalTnd: Number(item.lineTotalTnd),
+    }));
+  } else if (open && Array.isArray(open.items)) {
+    // Shop sale: the scanned products, as priced by the server.
+    items = (open.items as { productId: string; name: string; unit: string; quantity: number; lineTotalTnd: number }[]).map((line, index) => ({
+      id: `${line.productId}-${index}`, productName: line.name, unit: line.unit,
+      quantity: Number(line.quantity), lineTotalTnd: Number(line.lineTotalTnd),
     }));
   }
 
@@ -178,6 +186,7 @@ router.post("/employee/:token/requests/:id/wallet", requireUser, payLimiter, asy
   };
   const amount = Number(result.amountTnd);
   const reference = receiptReference(result.requestId);
+  await applyShopSaleStock(result.requestId);
   // Paying twice (double tap, retry after a network error) returns the first payment, without logging it again.
   if (result.replayed) {
     response.json({ amountTnd: amount, balanceTnd: Number(result.balanceTnd), requestId: result.requestId, reference, replayed: true });

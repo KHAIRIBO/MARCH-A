@@ -8,6 +8,7 @@ import { requireEmployee, requireUser } from "../middleware/auth.js";
 import { notify, notifyAdmins } from "../notifications.js";
 import { addDays, startOfTunisDay, tunisDate } from "../payments-core.js";
 import { orderPaymentReceipt, paymentRequestReceipt } from "../receipts.js";
+import { applyShopSaleStock, findShopProduct, priceShopCart, searchShopProducts } from "../shop-products.js";
 
 const router = Router();
 router.use(requireUser, requireEmployee);
@@ -425,6 +426,7 @@ function mapRequest(row: Record<string, any> | null) {
     // Before migration 20261220250000 these fields do not exist: wallet / no choice.
     method: row.status === "paid" ? ((row.collectedMethod ?? "wallet") as "wallet" | "cash" | "card") : null,
     customerChoice: (row.customerChoice ?? null) as "cash" | "card" | null,
+    items: Array.isArray(row.items) ? row.items as { productId: string; name: string; unit: string; quantity: number; unitPriceTnd: number; lineTotalTnd: number }[] : [],
   };
 }
 
@@ -447,16 +449,47 @@ router.get("/pay-point", async (request, response) => {
   response.json({ token, path: `/payer/e/${token}` });
 });
 
+// Shop till: find a product from its label (QR link, SKU or id), or by name.
+router.get("/products/lookup", async (request, response) => {
+  const code = z.string().trim().min(1).max(300).parse(request.query.code);
+  const product = await findShopProduct(code);
+  if (!product) throw new HttpError(404, "PRODUCT_NOT_FOUND", "No product for sale matches this code.");
+  response.set("Cache-Control", "no-store");
+  response.json({ product });
+});
+
+router.get("/products/search", async (request, response) => {
+  const query = z.string().trim().max(60).parse(request.query.q ?? "");
+  response.set("Cache-Control", "no-store");
+  response.json({ products: await searchShopProducts(query) });
+});
+
 router.post("/payment-requests", async (request, response) => {
   const input = z.object({
     orderId: z.string().min(1).max(100).optional(),
     amountTnd: z.coerce.number().finite().min(0.001).max(5000).optional(),
     description: z.string().trim().max(120).optional(),
-  }).refine((value) => value.orderId || value.amountTnd, { message: "Enter an amount or choose an order." })
+    // Scanned products: the server prices them; any amount sent with them is ignored.
+    items: z.array(z.object({
+      productId: z.string().min(1).max(100),
+      quantity: z.coerce.number().finite().min(0.001).max(1000),
+    })).min(1).max(100).optional(),
+  }).refine((value) => value.orderId || value.amountTnd || value.items, { message: "Enter an amount, scan products or choose an order." })
     .parse(request.body);
 
   let amountTnd = input.amountTnd ?? 0;
   let description = input.description || null;
+  let lines: Awaited<ReturnType<typeof priceShopCart>>["lines"] | null = null;
+  if (input.items && !input.orderId) {
+    const priced = await priceShopCart(input.items);
+    if (priced.totalTnd < 0.001 || priced.totalTnd > 5000) {
+      throw new HttpError(400, "AMOUNT_OUT_OF_RANGE", "The total must be between 0.001 and 5000 TND.");
+    }
+    lines = priced.lines;
+    amountTnd = priced.totalTnd;
+    const count = lines.length;
+    description = input.description || `Vente boutique · ${count} article${count > 1 ? "s" : ""}`;
+  }
   if (input.orderId) {
     const { data: order, error } = await supabase.from("Order").select(orderSelect).eq("id", input.orderId).maybeSingle();
     throwDatabaseError(error, "Could not load order");
@@ -479,7 +512,11 @@ router.post("/payment-requests", async (request, response) => {
     description,
     orderId: input.orderId ?? null,
     expiresAt: new Date(Date.now() + requestLifetimeMs).toISOString(),
+    ...(lines ? { items: lines } : {}),
   }).select("*").single();
+  if (lines && insertError && /items/.test(insertError.message)) {
+    throw new HttpError(503, "SHOP_MIGRATION_REQUIRED", "Apply migration 20261220260000_shop_sales.sql to sell scanned products.");
+  }
   if (insertError?.code === "23505") throw new HttpError(409, "REQUEST_IN_PROGRESS", "Another amount was just created. Try again.");
   throwDatabaseError(insertError, "Could not create the amount to pay");
 
@@ -527,6 +564,7 @@ router.post("/payment-requests/:id/collect", async (request, response) => {
     throw new Error(`Could not record the payment: ${error.message}`);
   }
   const result = data as { requestId: string; orderId: string | null; amountTnd: number; method: "cash" | "card" };
+  await applyShopSaleStock(result.requestId);
   await logActivity(request, {
     action: "payment_collected",
     entityType: result.orderId ? "order" : "payment_request",

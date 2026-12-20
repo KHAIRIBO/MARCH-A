@@ -575,6 +575,31 @@ export default function AdminDashboard() {
     }
   };
 
+  // Shop labels: name, price and a QR code that opens the product page. The till reads
+  // the QR and always takes the price from the server, so an old label cannot change it.
+  const printProductLabels = async () => {
+    const chosen = selectedProductIds.length ? products.filter((product) => selectedProductIds.includes(product.id)) : products;
+    if (!chosen.length) return;
+    const popup = window.open("", "_blank", "width=900,height=700");
+    if (!popup) { setError("Autorisez les fenêtres pop-up pour imprimer les étiquettes."); return; }
+    const { default: QRCode } = await import("qrcode");
+    const unitLabels: Record<string, string> = { kg: "le kg", g: "les 100 g", piece: "la pièce", litre: "le litre", pack: "le pack" };
+    const escape = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] as string));
+    const labels = await Promise.all(chosen.map(async (product) => {
+      const qr = await QRCode.toDataURL(`${window.location.origin}/produits/${encodeURIComponent(product.id)}`, { width: 260, margin: 1, errorCorrectionLevel: "M" });
+      return `<div class="l"><img src="${qr}" alt=""><div class="i"><b>${escape(product.name)}</b><span class="p">${product.priceTnd.toFixed(3).replace(".", ",")} DT</span><small>${escape(unitLabels[product.unit] ?? product.unit)}${product.sku ? ` · ${escape(product.sku)}` : ""}</small><small class="m">MARCHA · scannez pour payer</small></div></div>`;
+    }));
+    popup.document.write(`<!doctype html><html><head><title>Étiquettes MARCHA</title><style>
+      @page{margin:8mm}body{font-family:system-ui,sans-serif;margin:0;display:grid;grid-template-columns:repeat(3,1fr);gap:6mm}
+      .l{display:flex;gap:8px;align-items:center;border:1px dashed #888;border-radius:6px;padding:8px;break-inside:avoid}
+      img{width:86px;height:86px}.i{display:grid;gap:2px;min-width:0}b{font-size:13px;line-height:1.2}
+      .p{font-size:20px;font-weight:800;color:#064b2d}small{font-size:10px;color:#555}.m{color:#087f42;font-weight:700}
+    </style></head><body>${labels.join("")}</body></html>`);
+    popup.document.close();
+    popup.focus();
+    window.setTimeout(() => popup.print(), 300);
+  };
+
   const verifySelectedImages = async () => {
     if (!selectedProductIds.length) return;
     setBulkBusy(true);
@@ -1229,6 +1254,7 @@ export default function AdminDashboard() {
                 <button className="admin-secondary" type="button" disabled={!selectedProductIds.length || !bulkPriceTnd || bulkBusy} onClick={() => void applyBulkProductChanges({ priceTnd: Number(bulkPriceTnd) })}>Appliquer le prix</button>
                 <button className="admin-secondary" type="button" disabled={!selectedProductIds.length || bulkBusy} onClick={() => void verifySelectedPrices()}>Revérifier les prix sélectionnés</button>
                 <button className="admin-secondary" type="button" disabled={!selectedProductIds.length || bulkBusy} onClick={() => void verifySelectedImages()}>Tester les liens photo</button>
+                <button className="admin-secondary" type="button" disabled={!products.length} onClick={() => void printProductLabels()} title="Sans sélection : tous les produits affichés">Étiquettes QR prix ({selectedProductIds.length || products.length})</button>
                 <button className="admin-primary" type="button" disabled={!selectedProductIds.length || bulkBusy} onClick={() => void saveSelectedStock()}>Enregistrer les stocks sélectionnés</button>
                 <button className="admin-primary" type="button" disabled={bulkBusy || !productCompletion?.productsReadyToPublish} onClick={() => void publishReadyProducts()}>Publier tous les produits prêts</button>
               </div>
