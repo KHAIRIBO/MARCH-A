@@ -41,6 +41,7 @@ type RechargeCode = {
   redeemedBy: string | null;
   redeemedAt: string | null;
   createdAt: string;
+  revealable?: boolean;
 };
 
 const actionLabels: Record<string, string> = {
@@ -61,6 +62,7 @@ const actionLabels: Record<string, string> = {
   wallet_settings_updated: "Bonus",
   recharge_codes_created: "Codes créés",
   recharge_code_disabled: "Code désactivé",
+  recharge_code_revealed: "Code affiché en entier",
   recharge_redeemed: "Recharge",
   staff_login: "Connexion",
   payment_failed: "Paiement refusé",
@@ -295,12 +297,41 @@ export function AdminWalletPanel({ onError, onNotice }: PanelProps) {
   const [draft, setDraft] = useState({ count: "20", amountTnd: "10", channel: "ooredoo" as RechargeCode["channel"], batchLabel: "" });
   const [generating, setGenerating] = useState(false);
   const [generated, setGenerated] = useState<{ codes: string[]; amountTnd: number; channel: string; batchLabel: string } | null>(null);
+  const [canReveal, setCanReveal] = useState(false);
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [revealing, setRevealing] = useState<string | null>(null);
+
+  const reveal = async (code: RechargeCode) => {
+    if (revealed[code.id]) {
+      setRevealed(({ [code.id]: _hidden, ...rest }) => rest);
+      return;
+    }
+    setRevealing(code.id);
+    try {
+      const result = await apiRequest<{ code: string }>(`/api/admin/recharge-codes/${code.id}/reveal`, { method: "POST" });
+      setRevealed((current) => ({ ...current, [code.id]: result.code }));
+    } catch (error) {
+      onError(messageOf(error, "Le code n’a pas pu être affiché."));
+    } finally {
+      setRevealing(null);
+    }
+  };
+
+  const copyCode = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      onNotice(`Code ${value} copié.`);
+    } catch {
+      onError("La copie a échoué : sélectionnez le code à la main.");
+    }
+  };
 
   const loadCodes = useCallback(async () => {
     try {
       const params = statusFilter ? `?status=${statusFilter}` : "";
-      const result = await apiRequest<{ codes: RechargeCode[] }>(`/api/admin/recharge-codes${params}`);
+      const result = await apiRequest<{ codes: RechargeCode[]; canReveal?: boolean }>(`/api/admin/recharge-codes${params}`);
       setCodes(result.codes);
+      setCanReveal(Boolean(result.canReveal));
     } catch (error) {
       onError(messageOf(error, "Les codes n’ont pas pu être chargés."));
     }
@@ -441,6 +472,11 @@ export function AdminWalletPanel({ onError, onNotice }: PanelProps) {
           </label>
           <p className="admin-muted">Disponibles : {formatPrice(totals.active)} · Utilisés : {formatPrice(totals.redeemed)}</p>
         </div>
+        <p className="admin-muted">
+          {canReveal
+            ? "« Voir le code » affiche le code complet des codes créés depuis l’activation. Chaque affichage est noté dans l’activité. Les codes plus anciens n’existent qu’en …XXXX."
+            : "Les codes complets ne sont affichés qu’à la création. Pour pouvoir les revoir, ajoutez RECHARGE_CODE_KEY au serveur et appliquez la migration 20261220240000."}
+        </p>
         <div className="admin-table-wrap">
           <table className="admin-table">
             <thead><tr><th>Code</th><th>Montant</th><th>Canal</th><th>Lot</th><th>Statut</th><th>Utilisé par</th><th>Créé le</th><th /></tr></thead>
@@ -448,7 +484,16 @@ export function AdminWalletPanel({ onError, onNotice }: PanelProps) {
               {codes.length === 0 && <tr><td colSpan={8}>Aucun code.</td></tr>}
               {codes.map((code) => (
                 <tr key={code.id}>
-                  <td>…{code.codeHint}</td>
+                  <td className="admin-code-cell">
+                    {revealed[code.id]
+                      ? <><code className="admin-full-code">{revealed[code.id]}</code><button className="admin-text-button" onClick={() => void copyCode(revealed[code.id])}>Copier</button></>
+                      : <span title={code.revealable ? undefined : "Code créé avant l’enregistrement des codes complets : seuls les 4 derniers caractères existent."}>…{code.codeHint}</span>}
+                    {code.revealable && (
+                      <button className="admin-text-button" onClick={() => void reveal(code)} disabled={revealing === code.id}>
+                        {revealing === code.id ? "…" : revealed[code.id] ? "Masquer" : "Voir le code"}
+                      </button>
+                    )}
+                  </td>
                   <td>{formatPrice(code.amountTnd)}</td>
                   <td>{code.channel === "ooredoo" ? "Ooredoo" : "Boutique"}</td>
                   <td>{code.batchLabel ?? "—"}</td>

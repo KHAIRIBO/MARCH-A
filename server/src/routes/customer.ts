@@ -296,7 +296,7 @@ router.post("/orders/:id/payment-choice", payChoiceLimiter, async (request, resp
 
 router.get("/orders", async (request, response) => {
   const { data, error } = await supabase.from("Order")
-    .select("*, items:OrderItem(*), payments:Payment(status,amountTnd,createdAt)")
+    .select("*, items:OrderItem(*, product:Product(images:ProductImage(url,sortOrder))), payments:Payment(status,provider,amountTnd,createdAt)")
     .eq("userId", request.userId).order("createdAt", { ascending: false });
   if (error) throw new Error(`Could not load orders: ${error.message}`);
   response.json({
@@ -305,8 +305,9 @@ router.get("/orders", async (request, response) => {
       subtotalTnd: Number(order.subtotalTnd),
       deliveryFeeTnd: Number(order.deliveryFeeTnd),
       totalTnd: Number(order.totalTnd),
-      items: (order.items ?? []).map((item: Record<string, unknown>) => ({
+      items: (order.items ?? []).map(({ product, ...item }: Record<string, unknown> & { product?: { images?: { url: string; sortOrder: number }[] } | null }) => ({
         ...item,
+        imageUrl: [...(product?.images ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)[0]?.url ?? null,
         quantity: Number(item.quantity),
         unitPriceTnd: Number(item.unitPriceTnd),
         lineTotalTnd: Number(item.lineTotalTnd),

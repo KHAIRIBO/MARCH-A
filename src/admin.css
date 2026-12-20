@@ -277,3 +277,8 @@
 .admin-delivery-failed, .admin-delivery-ok { display: block; font-size: 12px; margin-top: 3px; }
 .admin-delivery-failed { color: #b3261e; font-weight: 600; }
 .admin-delivery-ok { color: #1f6b4a; }
+
+/* Recharge codes: full code reveal */
+.admin-code-cell { white-space: nowrap; }
+.admin-code-cell > * + * { margin-inline-start: 8px; }
+.admin-full-code { font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-weight: 700; letter-spacing: .08em; padding: 3px 8px; border-radius: 8px; background: #e8f4ec; color: #064b2d; user-select: all; }

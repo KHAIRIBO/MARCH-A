@@ -37,7 +37,8 @@ import {
   X,
   ZoomIn,
 } from "lucide-react";
-import { NotificationBell, QrScanner, ReceiptModal } from "./PaymentShared";
+import { QrScanner } from "./PaymentShared";
+import type { DashboardUser } from "./CustomerDashboard";
 import { ApiError, apiRequest, fetchCategories, fetchProducts, fetchPromotions, mapProduct, type ApiProduct } from "./api";
 import { formatPrice, type Category, type Product, type PromotionCampaign } from "./data";
 import { translate, type Language } from "./i18n";
@@ -47,6 +48,7 @@ import PresentationDeck from "./presentation/Presentation";
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
 const EmployeeDashboard = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeeDashboard })));
 const EmployeePayPage = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeePayPage })));
+const CustomerDashboard = lazy(() => import("./CustomerDashboard"));
 const PaymentSuccessAnimation = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentSuccessAnimation })));
 const PaymentReceipt = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentReceipt })));
 const lazyFallback = <div className="staff-page"><div className="pay-skeleton"><span /><span /></div></div>;
@@ -749,7 +751,7 @@ function App() {
             goToAccount={() => navigate("account", "/compte")}
           />
         ) : view === "account" ? (
-          <AccountPage />
+          <AccountPage showCatalog={() => showCatalog()} />
         ) : (
           <CatalogPage
             categories={categories}
@@ -794,7 +796,7 @@ function App() {
 
       <Footer showCatalog={showCatalog} showPromotions={showPromotions} goHome={goHome} />
       <StorePlayer t={t} />
-      <ChristmasSnow />
+      {view !== "account" && <ChristmasSnow />}
     </div>
     </CartContext.Provider>
     </LanguageContext.Provider>
@@ -948,110 +950,6 @@ function StorePlayer({ t }: { t: (text: string) => string }) {
   );
 }
 
-type WalletTransaction = { id: string; type: string; amountTnd: number; balanceAfterTnd: number; reference: string | null; createdAt: string };
-
-const walletTypeLabels: Record<string, string> = {
-  signup_bonus: "Bonus de bienvenue",
-  recharge_code: "Recharge par code",
-  order_payment: "Paiement de commande",
-  order_refund: "Remboursement",
-  pos_payment: "Paiement QR / NFC",
-  pos_refund: "Remboursement QR / NFC",
-};
-
-function WalletPanel() {
-  const { t } = useLanguage();
-  const [balance, setBalance] = useState<number | null>(null);
-  const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
-  const [nextBefore, setNextBefore] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [receiptId, setReceiptId] = useState<string | null>(null);
-
-  const load = async (before?: string) => {
-    try {
-      const params = new URLSearchParams({ limit: "15" });
-      if (before) params.set("before", before);
-      const result = await apiRequest<{ balanceTnd: number; transactions: WalletTransaction[]; nextBefore?: string | null }>(`/api/customer/wallet?${params}`);
-      setBalance(result.balanceTnd);
-      setTransactions((current) => before ? [...current, ...result.transactions] : result.transactions);
-      setNextBefore(result.nextBefore ?? null);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("Le crédit n'a pas pu être chargé."));
-    }
-  };
-
-  const loadMore = async () => {
-    if (!nextBefore) return;
-    setLoadingMore(true);
-    await load(nextBefore);
-    setLoadingMore(false);
-  };
-
-  useEffect(() => { void load(); }, []);
-
-  const redeem = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setBusy(true);
-    setMessage("");
-    setError("");
-    try {
-      const result = await apiRequest<{ amountTnd: number; balanceTnd: number }>("/api/customer/wallet/redeem", {
-        method: "POST",
-        body: JSON.stringify({ code }),
-      });
-      setMessage(`${t("Recharge réussie")} : +${formatPrice(result.amountTnd)}`);
-      setCode("");
-      await load();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : t("Le code n'a pas pu être utilisé."));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <section className="profile-panel wallet-panel">
-      <div className="wallet-panel-head">
-        <h2>{t("Mon crédit MARCHA")}</h2>
-        <NotificationBell t={t} />
-      </div>
-      <p className="wallet-balance">{balance === null ? "…" : formatPrice(balance)}</p>
-      <p className="profile-empty-note">{t("Payez vos commandes avec votre crédit. Rechargez-le avec un code acheté dans un point Ooredoo ou une boutique.")}</p>
-      <form className="wallet-redeem" onSubmit={redeem}>
-        <label className="checkout-label" htmlFor="wallet-code">{t("Code de recharge")}</label>
-        <div>
-          <input id="wallet-code" value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="XXXX-XXXX-XXXX" maxLength={20} autoComplete="off" required />
-          <button className="button button-dark" type="submit" disabled={busy || code.trim().length < 12}>{t(busy ? "Vérification…" : "Recharger")}</button>
-        </div>
-      </form>
-      {message && <p className="wallet-success" role="status">{message}</p>}
-      {error && <p className="checkout-error" role="alert">{error}</p>}
-      {transactions.length > 0 && (
-        <ul className="wallet-history">
-          {transactions.map((transaction) => (
-            <li key={transaction.id}>
-              <button type="button" className="wallet-history-row" onClick={() => setReceiptId(transaction.id)} aria-label={t("Voir le reçu")}>
-                <div><strong>{t(walletTypeLabels[transaction.type] ?? transaction.type)}</strong><span>{new Date(transaction.createdAt).toLocaleDateString("fr-TN")}{transaction.reference && transaction.type !== "recharge_code" ? ` · ${transaction.reference}` : ""}</span></div>
-                <span className={transaction.amountTnd >= 0 ? "wallet-plus" : "wallet-minus"}>{transaction.amountTnd >= 0 ? "+" : "−"}{formatPrice(Math.abs(transaction.amountTnd))}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {nextBefore && (
-        <button type="button" className="button wallet-more" onClick={() => void loadMore()} disabled={loadingMore}>
-          {t(loadingMore ? "Chargement…" : "Voir plus")}
-        </button>
-      )}
-      {receiptId && <ReceiptModal url={`/api/customer/wallet/transactions/${receiptId}/receipt`} t={t} onClose={() => setReceiptId(null)} />}
-    </section>
-  );
-}
-
 /** Sends the customer back to the QR payment page they came from, if any. */
 function returnAfterLogin() {
   try {
@@ -1061,14 +959,13 @@ function returnAfterLogin() {
   } catch { /* storage unavailable */ }
 }
 
-function AccountPage() {
-  const { t } = useLanguage();
+function AccountPage({ showCatalog }: { showCatalog: () => void }) {
+  const { t, language } = useLanguage();
   const [formMode, setFormMode] = useState<"login" | "register">("login");
   const [message, setMessage] = useState("");
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [user, setUser] = useState<{ firstName: string; lastName: string; email: string; roles?: string[] } | null>(null);
-  const [orders, setOrders] = useState<{ id: string; orderNumber: string; status: string; totalTnd: number; createdAt: string }[]>([]);
+  const [user, setUser] = useState<DashboardUser | null>(null);
   const [rememberMe, setRememberMe] = useState(true);
   const visualRef = useRef<HTMLDivElement | null>(null);
 
@@ -1096,12 +993,8 @@ function AccountPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    apiRequest<{ user: { firstName: string; lastName: string; email: string; roles?: string[] } }>("/api/auth/me", { signal: controller.signal })
-      .then(({ user: current }) => {
-        setUser(current);
-        return apiRequest<{ orders: typeof orders }>("/api/customer/orders", { signal: controller.signal });
-      })
-      .then((result) => setOrders(result.orders))
+    apiRequest<{ user: DashboardUser }>("/api/auth/me", { signal: controller.signal })
+      .then(({ user: current }) => setUser(current))
       .catch((error: unknown) => {
         if (error instanceof DOMException && error.name === "AbortError") return;
         if (!(error instanceof ApiError && error.status === 401)) {
@@ -1151,7 +1044,8 @@ function AccountPage() {
         body: JSON.stringify({ email, password }),
       });
       setUser(current);
-      setMessage(t("Connexion réussie."));
+      setMessage("");
+      apiRequest<{ user: DashboardUser }>("/api/auth/me").then(({ user: full }) => setUser(full)).catch(() => undefined);
       returnAfterLogin();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("La connexion a échoué."));
@@ -1165,7 +1059,7 @@ function AccountPage() {
     try {
       await apiRequest("/api/auth/logout", { method: "POST" });
       setUser(null);
-      setOrders([]);
+      window.history.replaceState(null, "", "/compte");
       setMessage(t("Vous êtes déconnecté."));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("La déconnexion a échoué."));
@@ -1176,36 +1070,9 @@ function AccountPage() {
 
   if (user) {
     return (
-      <section className="utility-page profile-page">
-        <div className="catalog-topline"><span>{t("VOTRE ESPACE MARCHA")}</span><span>{user.email}</span></div>
-        <div className="catalog-title">
-          <div><span className="eyebrow">{t("Bienvenue")}</span><h1>{user.firstName} <em>{user.lastName}</em></h1></div>
-          <div className="profile-actions">
-            {(user.roles?.includes("employee") || user.roles?.includes("admin")) && (
-              <a className="button button-light" href="/employe">{t("Espace employé")} <ArrowRight size={15} /></a>
-            )}
-            <button className="button button-dark" onClick={() => void logout()} disabled={busy}>{t("Se déconnecter")}</button>
-          </div>
-        </div>
-        <div className="profile-grid">
-          <section className="profile-panel">
-            <h2>{t("Historique des commandes")}</h2>
-            {orders.length ? (
-              <div className="order-history-list">
-                {orders.map((order) => (
-                  <article className="order-history-row" key={order.id}>
-                    <div><span className="order-number">{order.orderNumber}</span><span className="order-date">{new Date(order.createdAt).toLocaleDateString("fr-TN", { day: "numeric", month: "long", year: "numeric" })}</span></div>
-                    <span className={`order-status order-status-${order.status}`}>{t(order.status)}</span>
-                    <strong>{formatPrice(order.totalTnd)}</strong>
-                  </article>
-                ))}
-              </div>
-            ) : <p className="profile-empty-note">{t("Aucune commande enregistrée.")}</p>}
-          </section>
-          <WalletPanel />
-        </div>
-        {message && <p className="access-message" role="status">{message}</p>}
-      </section>
+      <Suspense fallback={<section className="utility-page"><p className="profile-empty-note">{t("Chargement…")}</p></section>}>
+        <CustomerDashboard t={t} language={language} user={user} onUserChange={setUser} onLogout={() => void logout()} loggingOut={busy} showCatalog={showCatalog} message={message} />
+      </Suspense>
     );
   }
 

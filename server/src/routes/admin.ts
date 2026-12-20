@@ -15,7 +15,7 @@ import { getPromotionStatus, loadPromotions } from "../promotion-pricing.js";
 import { parseCsvRecords } from "../csv.js";
 import { isProductReadyForPublication } from "../product-readiness.js";
 import { fetchCarrefourPrices } from "../catalog-verification.js";
-import { generateRechargeCode, hashRechargeCode, normalizeRechargeCode } from "../wallet.js";
+import { decryptRechargeCode, encryptRechargeCode, generateRechargeCode, hashRechargeCode, normalizeRechargeCode } from "../wallet.js";
 import { notify, notifyAdmins } from "../notifications.js";
 import { matchPaymentError, periodRange, tunisDate, type FinancePeriod } from "../payments-core.js";
 import { paymentRequestReceipt } from "../receipts.js";
@@ -2299,12 +2299,17 @@ router.put("/wallet-settings", async (request, response) => {
 
 router.get("/recharge-codes", async (request, response) => {
   const status = z.enum(["active", "redeemed", "disabled"]).optional().parse(request.query.status || undefined);
-  let query = supabase.from("RechargeCode")
-    .select("id,codeHint,amountTnd,channel,batchLabel,status,redeemedByUserId,redeemedAt,createdAt")
-    .order("createdAt", { ascending: false }).limit(500);
-  if (status) query = query.eq("status", status);
-  const { data: codes, error } = await query;
-  throwDatabaseError(error, "Could not load recharge codes");
+  const columns = "id,codeHint,amountTnd,channel,batchLabel,status,redeemedByUserId,redeemedAt,createdAt";
+  const listCodes = (select: string) => {
+    let query = supabase.from("RechargeCode").select(select).order("createdAt", { ascending: false }).limit(500);
+    if (status) query = query.eq("status", status);
+    return query;
+  };
+  // "revealable" needs migration 20261220240000; without it every code is shown as …XXXX.
+  let result = await listCodes(`${columns},revealable:codeEncrypted`);
+  if (result.error && /codeEncrypted/.test(result.error.message)) result = await listCodes(columns);
+  throwDatabaseError(result.error, "Could not load recharge codes");
+  const codes = (result.data ?? []) as unknown as { id: string; codeHint: string; amountTnd: number; redeemedByUserId: string | null; revealable?: string | null }[];
   const redeemerIds = [...new Set((codes ?? []).map((code) => code.redeemedByUserId).filter(Boolean))] as string[];
   const { data: redeemers, error: redeemerError } = redeemerIds.length
     ? await supabase.from("User").select("id,firstName,lastName,email").in("id", redeemerIds)
@@ -2312,8 +2317,10 @@ router.get("/recharge-codes", async (request, response) => {
   throwDatabaseError(redeemerError, "Could not load code users");
   const names = new Map((redeemers ?? []).map((user) => [user.id, `${user.firstName} ${user.lastName} (${user.email})`]));
   response.json({
-    codes: (codes ?? []).map((code) => ({
+    canReveal: Boolean(config.RECHARGE_CODE_KEY),
+    codes: codes.map((code) => ({
       ...code,
+      revealable: Boolean(code.revealable) && Boolean(config.RECHARGE_CODE_KEY),
       amountTnd: Number(code.amountTnd),
       redeemedBy: code.redeemedByUserId ? names.get(code.redeemedByUserId) ?? "—" : null,
     })),
@@ -2330,14 +2337,21 @@ router.post("/recharge-codes", async (request, response) => {
   const codes = new Set<string>();
   while (codes.size < input.count) codes.add(generateRechargeCode());
   const plainCodes = [...codes];
-  const { error } = await supabase.from("RechargeCode").insert(plainCodes.map((code) => ({
+  const secret = config.RECHARGE_CODE_KEY;
+  const rows = plainCodes.map((code) => ({
     codeHash: hashRechargeCode(code),
     codeHint: normalizeRechargeCode(code).slice(-4),
     amountTnd: input.amountTnd,
     channel: input.channel,
     batchLabel: input.batchLabel || null,
     createdByUserId: request.userId,
-  })));
+    ...(secret ? { codeEncrypted: encryptRechargeCode(code, secret) } : {}),
+  }));
+  let { error } = await supabase.from("RechargeCode").insert(rows);
+  if (error && secret && /codeEncrypted/.test(error.message)) {
+    // Migration 20261220240000 not applied yet: keep the hashes only.
+    ({ error } = await supabase.from("RechargeCode").insert(rows.map(({ codeEncrypted: _unused, ...row }) => row)));
+  }
   throwDatabaseError(error, "Could not create recharge codes");
   await logActivity(request, {
     action: "recharge_codes_created",
@@ -2346,6 +2360,31 @@ router.post("/recharge-codes", async (request, response) => {
   });
   // The plain codes are only returned now: the database keeps their hashes only.
   response.status(201).json({ codes: plainCodes, amountTnd: input.amountTnd, channel: input.channel, batchLabel: input.batchLabel ?? "" });
+});
+
+// Shows one full code again. Admin only (router-level guard); every view is logged.
+router.post("/recharge-codes/:id/reveal", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const secret = config.RECHARGE_CODE_KEY;
+  if (!secret) throw new HttpError(503, "CODE_KEY_MISSING", "Add RECHARGE_CODE_KEY to the server environment to show full codes.");
+  const { data: code, error } = await supabase.from("RechargeCode")
+    .select("id,codeHint,amountTnd,status,codeEncrypted").eq("id", id).maybeSingle();
+  if (error && /codeEncrypted/.test(error.message)) {
+    throw new HttpError(503, "CODE_MIGRATION_REQUIRED", "Apply migration 20261220240000_recharge_code_reveal.sql to show full codes.");
+  }
+  throwDatabaseError(error, "Could not load recharge code");
+  if (!code) throw new HttpError(404, "CODE_NOT_FOUND", "This code was not found.");
+  if (!code.codeEncrypted) throw new HttpError(409, "CODE_NOT_STORED", "This code was created before full codes were kept: only its last 4 characters exist.");
+  const plain = decryptRechargeCode(code.codeEncrypted, secret);
+  if (!plain) throw new HttpError(409, "CODE_KEY_CHANGED", "This code was saved with another RECHARGE_CODE_KEY and cannot be read.");
+  await logActivity(request, {
+    action: "recharge_code_revealed",
+    entityType: "recharge_code",
+    entityId: id,
+    summary: `Code …${code.codeHint} (${Number(code.amountTnd).toFixed(3)} TND, ${code.status}) affiché en entier`,
+  });
+  response.set("Cache-Control", "no-store");
+  response.json({ code: plain });
 });
 
 router.patch("/recharge-codes/:id", async (request, response) => {

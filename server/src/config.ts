@@ -13,6 +13,8 @@ const configSchema = z.object({
   SUPABASE_SECRET_KEY: z.string().min(1),
   UPLOAD_DIR: z.string().default("./uploads"),
   PEXELS_API_KEY: z.string().min(1).optional(),
+  // Encrypts new recharge codes so an admin can show them again. Without it, codes are shown once only.
+  RECHARGE_CODE_KEY: z.string().min(32).optional(),
 });
 
 const parsed = configSchema.safeParse({

@@ -235,10 +235,60 @@ router.post("/logout", async (request, response) => {
 
 router.get("/me", requireUser, async (request, response) => {
   const { data: user, error } = await supabase.from("User")
-    .select("id,email,firstName,lastName").eq("id", request.userId).maybeSingle();
+    .select("id,email,firstName,lastName,phone,createdAt").eq("id", request.userId).maybeSingle();
   if (error) throw new Error(`Could not load account: ${error.message}`);
   if (!user) throw new HttpError(401, "INVALID_SESSION", "Your session has expired.");
   response.json({ user: { ...user, roles: request.roleNames ?? [] } });
+});
+
+const profileLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (request) => request.userId ?? request.ip ?? "anonymous",
+});
+
+// The signed-in user edits their own name and phone. The id comes from the session.
+router.patch("/me", requireUser, profileLimiter, async (request, response) => {
+  const input = z.object({
+    firstName: z.string().trim().min(1).max(80),
+    lastName: z.string().trim().min(1).max(80),
+    phone: z.union([z.literal(""), z.string().trim().regex(/^(?:\+216)?[24579]\d{7}$/)]).optional()
+      .transform((value) => value ? value : null),
+  }).parse(request.body);
+  const { data: user, error } = await supabase.from("User")
+    .update({ ...input, updatedAt: new Date().toISOString() })
+    .eq("id", request.userId)
+    .select("id,email,firstName,lastName,phone,createdAt").maybeSingle();
+  if (error) throw new Error(`Could not update account: ${error.message}`);
+  if (!user) throw new HttpError(401, "INVALID_SESSION", "Your session has expired.");
+  response.json({ user: { ...user, roles: request.roleNames ?? [] } });
+});
+
+// Password change: the current password is checked with Supabase Auth first.
+router.post("/password", requireUser, profileLimiter, async (request, response) => {
+  const input = z.object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: z.string().min(12).max(128),
+  }).parse(request.body);
+  if (input.currentPassword === input.newPassword) {
+    throw new HttpError(400, "SAME_PASSWORD", "Choose a password different from the current one.");
+  }
+  const { data: user, error } = await supabase.from("User")
+    .select("email,authUserId").eq("id", request.userId).maybeSingle();
+  if (error) throw new Error(`Could not load account: ${error.message}`);
+  if (!user?.authUserId) throw new HttpError(401, "INVALID_SESSION", "Your session has expired.");
+  const auth = createSupabaseAuthClient();
+  const check = await auth.auth.signInWithPassword({ email: user.email, password: input.currentPassword });
+  if (check.error || check.data.user?.id !== user.authUserId) {
+    if (check.error?.status === 429) throw new HttpError(429, "AUTH_RATE_LIMITED", "Too many attempts. Try again later.");
+    throw new HttpError(400, "WRONG_PASSWORD", "The current password is incorrect.");
+  }
+  await auth.auth.signOut({ scope: "local" }).catch(() => undefined);
+  const { error: updateError } = await supabase.auth.admin.updateUserById(user.authUserId, { password: input.newPassword });
+  if (updateError) throw new HttpError(503, "PASSWORD_UPDATE_FAILED", "The password could not be changed. Try again later.");
+  response.status(204).end();
 });
 
 export default router;
