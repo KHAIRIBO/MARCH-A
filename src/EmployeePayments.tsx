@@ -875,9 +875,59 @@ type PayPointView = {
 
 // Automatic payment: once the amount appears, it is paid after a short countdown
 // the customer can cancel. Bigger amounts always need a tap on "Payer".
-const autoPaySeconds = 5;
+const autoPaySeconds = 2;
 const autoPayMaxTnd = 200;
 const autoPayStorageKey = "marcha-auto-pay";
+
+/**
+ * Pays automatically once `eligible` is true for `key` (one request or order),
+ * after a short countdown the customer can stop. Never fires twice for the same key.
+ */
+function useAutoPay(eligible: boolean, key: string | null, pay: () => Promise<void>) {
+  const [left, setLeft] = useState<number | null>(null);
+  const [stoppedFor, setStoppedFor] = useState<string | null>(null);
+  const payRef = useRef(pay);
+  payRef.current = pay;
+  const active = eligible && key !== null && stoppedFor !== key;
+  useEffect(() => {
+    if (!active || !key) {
+      setLeft(null);
+      return;
+    }
+    let remaining = autoPaySeconds;
+    setLeft(remaining);
+    const timer = window.setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        window.clearInterval(timer);
+        setLeft(null);
+        setStoppedFor(key);
+        void payRef.current();
+      } else {
+        setLeft(remaining);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [active, key]);
+  return { left, stop: () => { if (key) setStoppedFor(key); }, stoppedFor };
+}
+
+function AutoPayCountdown({ t, left, amountTnd, onPayNow, onCancel }: {
+  t: Translate; left: number; amountTnd: number; onPayNow: () => void; onCancel: () => void;
+}) {
+  return (
+    <div className="pay-auto" role="status" aria-live="polite">
+      <div className="pay-auto-ring" style={{ "--pay-auto-progress": (autoPaySeconds - left + 1) / autoPaySeconds } as CSSProperties}>
+        <span>{left}</span>
+      </div>
+      <strong>{t("Paiement automatique")} : {formatTnd(amountTnd)}</strong>
+      <div className="pay-auto-actions">
+        <button type="button" className="pay-button" onClick={onPayNow}>{t("Payer maintenant")}</button>
+        <button type="button" className="staff-button" onClick={onCancel}>{t("Annuler")}</button>
+      </div>
+    </div>
+  );
+}
 
 function readAutoPay(): boolean {
   try { return window.localStorage.getItem(autoPayStorageKey) !== "off"; } catch { return true; }
@@ -893,8 +943,6 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
   const [payError, setPayError] = useState("");
   const [paid, setPaid] = useState<{ amountTnd: number; balanceTnd: number; reference?: string } | null>(null);
   const [autoPay, setAutoPay] = useState(readAutoPay);
-  const [autoLeft, setAutoLeft] = useState<number | null>(null);
-  const [autoStoppedFor, setAutoStoppedFor] = useState<string | null>(null);
   // Customer chose to pay the employee in cash or by card: wait for the employee to confirm.
   const [handOver, setHandOver] = useState<{ requestId: string; method: "cash" | "card"; amountTnd: number } | null>(null);
   const [choosing, setChoosing] = useState<"" | "cash" | "card">("");
@@ -953,7 +1001,6 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
         method: "POST",
         body: JSON.stringify({ method }),
       });
-      setAutoStoppedFor(view.request.id);
       setHandOver({ requestId: view.request.id, method, amountTnd: view.request.amountTnd });
     } catch (reason) {
       setPayError(reason instanceof Error ? reason.message : t("Votre choix n'a pas pu être envoyé."));
@@ -992,35 +1039,13 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
 
   const request = view?.request ?? null;
   const enough = request !== null && balance !== null && balance >= request.amountTnd;
+  // Enough credit: pay by itself after a short countdown. A new amount restarts it;
+  // "Annuler" stops it for this amount only.
   const autoEligible = Boolean(
     autoPay && request && account === "signed-in" && enough && !paid && !paying && !payError
-      && request.amountTnd <= autoPayMaxTnd && autoStoppedFor !== request.id,
+      && !handOver && request.amountTnd <= autoPayMaxTnd,
   );
-
-  // Count down, then pay. A new amount restarts it; "Annuler" stops it for this amount only.
-  const payRef = useRef(pay);
-  payRef.current = pay;
-  const requestId = request?.id ?? null;
-  useEffect(() => {
-    if (!autoEligible || !requestId) {
-      setAutoLeft(null);
-      return;
-    }
-    let left = autoPaySeconds;
-    setAutoLeft(left);
-    const timer = window.setInterval(() => {
-      left -= 1;
-      if (left <= 0) {
-        window.clearInterval(timer);
-        setAutoLeft(null);
-        setAutoStoppedFor(requestId); // never fire twice for the same amount
-        void payRef.current();
-      } else {
-        setAutoLeft(left);
-      }
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [autoEligible, requestId]);
+  const { left: autoLeft, stop: stopAutoPay } = useAutoPay(autoEligible, request?.id ?? null, pay);
 
   const toggleAutoPay = (enabled: boolean) => {
     setAutoPay(enabled);
@@ -1097,16 +1122,8 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
                 <>
                   <p className="pay-balance">{t("Mon crédit MARCHA")} : <strong>{balance === null ? "…" : formatTnd(balance)}</strong></p>
                   {autoLeft !== null ? (
-                    <div className="pay-auto" role="status" aria-live="polite">
-                      <div className="pay-auto-ring" style={{ "--pay-auto-progress": (autoPaySeconds - autoLeft + 1) / autoPaySeconds } as CSSProperties}>
-                        <span>{autoLeft}</span>
-                      </div>
-                      <strong>{t("Paiement automatique")} : {formatTnd(request.amountTnd)}</strong>
-                      <div className="pay-auto-actions">
-                        <button type="button" className="pay-button" onClick={() => { setAutoStoppedFor(request.id); void pay(); }}>{t("Payer maintenant")}</button>
-                        <button type="button" className="staff-button" onClick={() => setAutoStoppedFor(request.id)}>{t("Annuler")}</button>
-                      </div>
-                    </div>
+                    <AutoPayCountdown t={t} left={autoLeft} amountTnd={request.amountTnd}
+                      onPayNow={() => { stopAutoPay(); void pay(); }} onCancel={stopAutoPay} />
                   ) : (
                     <button type="button" className="pay-button" onClick={() => void pay()} disabled={paying || !enough}>
                       {paying ? <><span className="pay-spinner" aria-hidden="true" /> {t("Paiement en cours…")}</> : `${t("Payer")} ${formatTnd(request.amountTnd)}`}
@@ -1270,6 +1287,16 @@ export function PaymentReceipt({ token, t, onExit }: { token: string; t: Transla
   const paid = receipt?.paymentStatus === "paid";
   const cancelled = receipt?.orderStatus === "cancelled";
   const enough = receipt !== null && balance !== null && balance >= receipt.totalTnd;
+  const [autoPay, setAutoPay] = useState(readAutoPay);
+  const autoEligible = Boolean(
+    autoPay && receipt && account === "signed-in" && enough && !paid && !cancelled && !paying && !payError
+      && receipt.totalTnd <= autoPayMaxTnd,
+  );
+  const { left: autoLeft, stop: stopAutoPay } = useAutoPay(autoEligible, receipt?.orderNumber ?? null, payWithCredit);
+  const toggleAutoPay = (enabled: boolean) => {
+    setAutoPay(enabled);
+    try { window.localStorage.setItem(autoPayStorageKey, enabled ? "on" : "off"); } catch { /* storage unavailable */ }
+  };
 
   return (
     <div className="staff-page staff-receipt-page">
@@ -1320,11 +1347,23 @@ export function PaymentReceipt({ token, t, onExit }: { token: string; t: Transla
                 {account === "signed-in" && (
                   <>
                     <p className="pay-balance">{t("Mon crédit MARCHA")} : <strong>{balance === null ? "…" : formatTnd(balance)}</strong></p>
-                    <button type="button" className="pay-button" onClick={() => void payWithCredit()} disabled={paying || !enough}>
-                      {paying
-                        ? <><span className="pay-spinner" aria-hidden="true" /> {t("Paiement en cours…")}</>
-                        : `${t("Payer")} ${formatTnd(receipt.totalTnd)}`}
-                    </button>
+                    {autoLeft !== null ? (
+                      <AutoPayCountdown t={t} left={autoLeft} amountTnd={receipt.totalTnd}
+                        onPayNow={() => { stopAutoPay(); void payWithCredit(); }} onCancel={stopAutoPay} />
+                    ) : (
+                      <button type="button" className="pay-button" onClick={() => void payWithCredit()} disabled={paying || !enough}>
+                        {paying
+                          ? <><span className="pay-spinner" aria-hidden="true" /> {t("Paiement en cours…")}</>
+                          : `${t("Payer")} ${formatTnd(receipt.totalTnd)}`}
+                      </button>
+                    )}
+                    {receipt.totalTnd > autoPayMaxTnd && autoPay && enough && (
+                      <p className="staff-note">{t("Au-delà de 200 TND, confirmez le paiement vous-même.")}</p>
+                    )}
+                    <label className="pay-auto-toggle">
+                      <input type="checkbox" checked={autoPay} onChange={(event) => toggleAutoPay(event.target.checked)} />
+                      {t("Payer automatiquement après le scan")}
+                    </label>
                     {!enough && balance !== null && (
                       <p className="staff-note staff-note-error">{t("Crédit insuffisant. Rechargez avec un code dans « Mon compte » ou payez le livreur.")}</p>
                     )}
