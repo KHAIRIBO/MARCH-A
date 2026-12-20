@@ -47,13 +47,14 @@ import PresentationDeck from "./presentation/Presentation";
 // Staff and payment screens load on demand: shoppers never download them.
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
 const EmployeeDashboard = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeeDashboard })));
+const ShopTerminal = lazy(() => import("./ShopTerminal"));
 const EmployeePayPage = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeePayPage })));
 const CustomerDashboard = lazy(() => import("./CustomerDashboard"));
 const PaymentSuccessAnimation = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentSuccessAnimation })));
 const PaymentReceipt = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentReceipt })));
 const lazyFallback = <div className="staff-page"><div className="pay-skeleton"><span /><span /></div></div>;
 
-type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation" | "employee" | "pay" | "payEmployee";
+type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation" | "employee" | "terminal" | "pay" | "payEmployee";
 type LanguageContextValue = {
   language: Language;
   t: (text: string) => string;
@@ -130,6 +131,7 @@ function readLocation() {
   if (path === "/admin" || path.startsWith("/admin/")) return { view: "admin" as const, productId: null };
   if (path === "/presentation") return { view: "presentation" as const, productId: null };
   if (path === "/employe") return { view: "employee" as const, productId: null };
+  if (path === "/caisse") return { view: "terminal" as const, productId: null };
   const payPointMatch = path.match(/^\/payer\/e\/([A-Za-z0-9_-]+)$/);
   if (payPointMatch) return { view: "payEmployee" as const, productId: payPointMatch[1] };
   const payMatch = path.match(/^\/payer\/([A-Za-z0-9_-]+)$/);
@@ -613,6 +615,7 @@ function App() {
   if (view === "admin") return <Suspense fallback={lazyFallback}><AdminDashboard /></Suspense>;
   if (view === "presentation") return <PresentationDeck onExit={goHome} />;
   if (view === "employee") return <Suspense fallback={lazyFallback}><EmployeeDashboard t={t} onExit={goHome} /></Suspense>;
+  if (view === "terminal") return <Suspense fallback={lazyFallback}><ShopTerminal t={t} onExit={goHome} /></Suspense>;
   if (view === "payEmployee") {
     const payPointToken = readLocation().productId;
     if (payPointToken) return <Suspense fallback={lazyFallback}><EmployeePayPage token={payPointToken} t={t} onExit={goHome} /></Suspense>;

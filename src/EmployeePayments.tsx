@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import QRCode from "qrcode";
-import { ArrowLeft, Banknote, CreditCard, History, Nfc, Plus, Printer, QrCode, ReceiptText, RefreshCw, Search, Truck, Wallet, X } from "lucide-react";
+import { ArrowLeft, Store, Banknote, CreditCard, History, Nfc, Plus, Printer, QrCode, ReceiptText, RefreshCw, Search, Truck, Wallet, X } from "lucide-react";
 import { ApiError, apiRequest } from "./api";
 import { NotificationBell, ReceiptModal, formatDateTime, receiptMethodLabel } from "./PaymentShared";
 
@@ -238,6 +238,7 @@ export function EmployeeDashboard({ t, onExit }: { t: Translate; onExit: () => v
             <button type="button" className="staff-button staff-button-dark" onClick={() => setCharge({})} disabled={!payPoint}>
               <Plus size={16} /> {t("Nouvelle vente")}
             </button>
+            <a className="staff-button" href="/caisse"><Store size={16} /> {t("Mode caisse boutique")}</a>
             {nfcSupported() && (
               <button type="button" className="staff-button" onClick={() => void programBadge()} disabled={!payPoint || nfc.state === "waiting"}>
                 <Nfc size={16} /> {t("Programmer mon badge NFC")}
