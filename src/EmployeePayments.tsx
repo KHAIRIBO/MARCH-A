@@ -609,7 +609,11 @@ type ChargeRequest = {
   expired: boolean;
   expiresAt: string;
   payerFirstName?: string | null;
+  method?: "wallet" | "cash" | "card" | null;
+  customerChoice?: "cash" | "card" | null;
 };
+
+const collectedLabels: Record<string, string> = { wallet: "Crédit MARCHA", cash: "Espèces", card: "Carte bancaire (terminal)" };
 
 function nfcSupported(): boolean {
   return typeof window !== "undefined" && "NDEFReader" in window;
@@ -722,6 +726,39 @@ function ChargeSheet({ t, payPoint, orderId, orderNumber, onClose, onPaid }: {
 
   const expired = request?.status === "expired" || (request?.status === "pending" && (request.expired || countdown === "0:00"));
   const [showReceipt, setShowReceipt] = useState(false);
+  const [collecting, setCollecting] = useState<"" | "cash" | "card">("");
+
+  // The customer paid in cash or by card on the terminal: the employee confirms it.
+  const collect = async (method: "cash" | "card") => {
+    if (!request) return;
+    const label = method === "cash" ? t("espèces") : t("carte bancaire");
+    if (!window.confirm(`${t("Confirmer avoir reçu")} ${formatTnd(request.amountTnd)} ${t("en")} ${label} ?`)) return;
+    setCollecting(method);
+    setError("");
+    try {
+      const result = await apiRequest<{ request: ChargeRequest }>(`/api/employee/payment-requests/${request.id}/collect`, {
+        method: "POST",
+        body: JSON.stringify({ method }),
+      });
+      setRequest(result.request);
+      onPaid();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : t("Le paiement n'a pas pu être enregistré."));
+    } finally {
+      setCollecting("");
+    }
+  };
+
+  const collectButtons = (
+    <div className="staff-collect staff-collect-manual">
+      <button type="button" className="staff-button staff-button-dark" onClick={() => void collect("cash")} disabled={Boolean(collecting)}>
+        <Banknote size={17} /> {collecting === "cash" ? t("Enregistrement…") : t("Espèces reçues")}
+      </button>
+      <button type="button" className="staff-button staff-button-dark" onClick={() => void collect("card")} disabled={Boolean(collecting)}>
+        <CreditCard size={17} /> {collecting === "card" ? t("Enregistrement…") : t("Carte encaissée")}
+      </button>
+    </div>
+  );
 
   return (
     <div className="staff-sheet-backdrop" onClick={() => void cancel()}>
@@ -775,11 +812,19 @@ function ChargeSheet({ t, payPoint, orderId, orderNumber, onClose, onPaid }: {
               <img src={payPoint.qrImage} alt={t("Mon QR code de paiement")} />
             </div>
             <p className="staff-charge-hint"><QrCode size={15} /> {t("Le client scanne ce code")} · <Nfc size={15} /> {t("ou approche son téléphone de votre badge NFC")}</p>
+            {request.customerChoice && (
+              <p className="staff-preference" role="status">
+                {request.customerChoice === "cash" ? <Banknote size={16} /> : <CreditCard size={16} />}{" "}
+                {t(request.customerChoice === "cash" ? "Le client va payer en espèces." : "Le client va payer par carte sur votre terminal.")}
+              </p>
+            )}
             <div className="staff-charge-status">
               <span className="staff-pulse" aria-hidden="true" />
               <span>{t("En attente du paiement du client…")}</span>
               <span className="staff-countdown">{countdown}</span>
             </div>
+            <p className="staff-note">{t("Pas assez de crédit ? Encaissez en espèces ou par carte :")}</p>
+            {collectButtons}
             <button type="button" className="staff-button" onClick={() => void cancel()}>{t("Annuler")}</button>
           </div>
         )}
@@ -789,7 +834,7 @@ function ChargeSheet({ t, payPoint, orderId, orderNumber, onClose, onPaid }: {
             <PaymentSuccessAnimation
               amount={formatTnd(request.amountTnd)}
               title={t("Paiement reçu")}
-              subtitle={request.payerFirstName ? `${t("Payé par")} ${request.payerFirstName} · ${t("Crédit MARCHA")}` : t("Crédit MARCHA")}
+              subtitle={`${request.payerFirstName ? `${t("Payé par")} ${request.payerFirstName} · ` : ""}${t(collectedLabels[request.method ?? "wallet"])}`}
             />
             <div className="staff-collect">
               {!orderId && <button type="button" className="staff-button staff-button-dark" onClick={restart}><Plus size={16} /> {t("Nouvelle vente")}</button>}
@@ -803,6 +848,8 @@ function ChargeSheet({ t, payPoint, orderId, orderNumber, onClose, onPaid }: {
         {(request?.status === "cancelled" || expired) && (
           <div className="staff-charge-ended">
             <p>{t(expired ? "Le délai de 15 minutes est dépassé." : "Ce paiement a été annulé.")}</p>
+            {expired && <p className="staff-note">{t("Le client vous a déjà payé en espèces ou par carte ? Enregistrez-le :")}</p>}
+            {expired && collectButtons}
             <button type="button" className="staff-button staff-button-dark" onClick={restart}>{t("Recommencer")}</button>
           </div>
         )}
@@ -820,8 +867,10 @@ type PayPointView = {
     amountTnd: number;
     description: string | null;
     expiresAt: string;
+    customerChoice?: "cash" | "card" | null;
     items: { id: string; productName: string; unit: string; quantity: number; lineTotalTnd: number }[];
   } | null;
+  watched?: { id: string; status: string; method: string | null; amountTnd: number } | null;
 };
 
 // Automatic payment: once the amount appears, it is paid after a short countdown
@@ -846,17 +895,29 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
   const [autoPay, setAutoPay] = useState(readAutoPay);
   const [autoLeft, setAutoLeft] = useState<number | null>(null);
   const [autoStoppedFor, setAutoStoppedFor] = useState<string | null>(null);
+  // Customer chose to pay the employee in cash or by card: wait for the employee to confirm.
+  const [handOver, setHandOver] = useState<{ requestId: string; method: "cash" | "card"; amountTnd: number } | null>(null);
+  const [choosing, setChoosing] = useState<"" | "cash" | "card">("");
+  const [paidInPerson, setPaidInPerson] = useState<{ method: string; amountTnd: number } | null>(null);
+  const watchId = handOver?.requestId ?? null;
 
   useEffect(() => {
-    if (paid) return;
+    if (paid || paidInPerson) return;
     let stopped = false;
     let timer: number | undefined;
     const load = async () => {
       try {
-        const result = await apiRequest<PayPointView>(`/api/pay/employee/${encodeURIComponent(token)}`);
+        const result = await apiRequest<PayPointView>(`/api/pay/employee/${encodeURIComponent(token)}${watchId ? `?watch=${encodeURIComponent(watchId)}` : ""}`);
         if (stopped) return;
         setView(result);
         setError("");
+        const watched = result.watched;
+        if (watched && watched.status === "paid" && watched.method && watched.method !== "wallet") {
+          setPaidInPerson({ method: watched.method, amountTnd: watched.amountTnd });
+          setHandOver(null);
+          return;
+        }
+        if (watched && (watched.status === "cancelled" || watched.status === "expired")) setHandOver(null);
       } catch (reason) {
         if (stopped) return;
         if (reason instanceof ApiError && reason.status === 404) {
@@ -872,7 +933,7 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [token, t, paid]);
+  }, [token, t, paid, paidInPerson, watchId]);
 
   useEffect(() => {
     apiRequest<{ balanceTnd: number }>("/api/customer/wallet")
@@ -882,6 +943,29 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
       })
       .catch(() => setAccount("signed-out"));
   }, []);
+
+  const chooseInPerson = async (method: "cash" | "card") => {
+    if (!view?.request) return;
+    setChoosing(method);
+    setPayError("");
+    try {
+      await apiRequest(`/api/pay/employee/${encodeURIComponent(token)}/requests/${view.request.id}/choice`, {
+        method: "POST",
+        body: JSON.stringify({ method }),
+      });
+      setAutoStoppedFor(view.request.id);
+      setHandOver({ requestId: view.request.id, method, amountTnd: view.request.amountTnd });
+    } catch (reason) {
+      setPayError(reason instanceof Error ? reason.message : t("Votre choix n'a pas pu être envoyé."));
+    } finally {
+      setChoosing("");
+    }
+  };
+
+  const rechargeAccount = () => {
+    try { window.sessionStorage.setItem("marcha-return-to", window.location.pathname); } catch { /* storage unavailable */ }
+    window.location.assign("/compte#wallet");
+  };
 
   const signInToPay = () => {
     try { window.sessionStorage.setItem("marcha-return-to", window.location.pathname); } catch { /* storage unavailable */ }
@@ -958,7 +1042,29 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
           />
         )}
 
-        {!paid && view && !request && (
+        {paidInPerson && (
+          <PaymentSuccessAnimation
+            amount={formatTnd(paidInPerson.amountTnd)}
+            title={t("Paiement reçu !")}
+            subtitle={`${t(collectedLabels[paidInPerson.method] ?? paidInPerson.method)} · ${t("confirmé par")} ${view?.employeeFirstName ?? "MARCHA"}`}
+          />
+        )}
+
+        {!paid && !paidInPerson && handOver && (
+          <div className="pay-handover" role="status" aria-live="polite">
+            <div className="pay-wait-orb" aria-hidden="true">{handOver.method === "cash" ? <Banknote size={30} /> : <CreditCard size={30} />}</div>
+            <p className="staff-amount pay-amount">{formatTnd(handOver.amountTnd)}</p>
+            <strong>
+              {handOver.method === "cash"
+                ? `${t("Donnez ce montant en espèces à")} ${view?.employeeFirstName ?? ""}`
+                : `${t("Payez ce montant par carte sur le terminal de")} ${view?.employeeFirstName ?? ""}`}
+            </strong>
+            <span className="pay-handover-wait"><span className="staff-pulse" aria-hidden="true" /> {t("En attente de la confirmation de l'employé…")}</span>
+            <button type="button" className="staff-button" onClick={() => setHandOver(null)}>{t("Changer de moyen de paiement")}</button>
+          </div>
+        )}
+
+        {!paid && !paidInPerson && !handOver && view && !request && (
           <div className="pay-wait">
             <div className="pay-wait-orb" aria-hidden="true"><QrCode size={30} /></div>
             <strong>{t("Payer")} {view.employeeFirstName} · MARCHA</strong>
@@ -966,7 +1072,7 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
           </div>
         )}
 
-        {!paid && view && request && (
+        {!paid && !paidInPerson && !handOver && view && request && (
           <>
             <span className="staff-eyebrow">{t("Payer")} {view.employeeFirstName} · MARCHA</span>
             <p className="pay-amount-label">{request.description ?? t("Montant à payer")}</p>
@@ -1014,9 +1120,30 @@ export function EmployeePayPage({ token, t, onExit }: { token: string; t: Transl
                     {t("Payer automatiquement après le scan")}
                   </label>
                   {!enough && balance !== null && (
-                    <p className="staff-note staff-note-error">{t("Crédit insuffisant. Rechargez avec un code dans « Mon compte » ou payez en espèces.")}</p>
+                    <p className="staff-note staff-note-error">{t("Crédit insuffisant pour payer par QR / NFC.")}</p>
                   )}
                 </>
+              )}
+              {(account === "signed-out" || (account === "signed-in" && balance !== null && !enough)) && (
+                <div className="pay-alternatives">
+                  <span className="pay-alternatives-title">{t(account === "signed-out" ? "Ou payez directement l'employé" : "Payez autrement")}</span>
+                  <div className="pay-alternatives-grid">
+                    <button type="button" className="pay-alt" onClick={() => void chooseInPerson("cash")} disabled={Boolean(choosing)}>
+                      <Banknote size={22} /><strong>{t("Espèces")}</strong><small>{t("à l'employé")}</small>
+                    </button>
+                    <button type="button" className="pay-alt" onClick={() => void chooseInPerson("card")} disabled={Boolean(choosing)}>
+                      <CreditCard size={22} /><strong>{t("Carte bancaire")}</strong><small>{t("sur son terminal")}</small>
+                    </button>
+                  </div>
+                  {account === "signed-in" && (
+                    <button type="button" className="pay-alt pay-alt-wide" onClick={rechargeAccount}>
+                      <Wallet size={20} /><span><strong>{t("Recharger mon crédit")}</strong><small>{t("avec un code Ooredoo ou boutique, puis revenez payer")}</small></span>
+                    </button>
+                  )}
+                  <div className="pay-alt pay-alt-wide is-soon" aria-disabled="true">
+                    <CreditCard size={20} /><span><strong>{t("Recharge par carte bancaire en ligne")}</strong><small>{t("Bientôt disponible")}</small></span>
+                  </div>
+                </div>
               )}
               {payError && <p className="staff-error" role="alert">{payError}</p>}
             </div>

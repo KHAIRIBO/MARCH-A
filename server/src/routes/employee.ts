@@ -122,7 +122,7 @@ async function dayStats(employeeId: string, day: string) {
   const from = startOfTunisDay(day).toISOString();
   const to = startOfTunisDay(addDays(day, 1)).toISOString();
   const [{ data: requests, error: requestError }, { data: payments, error: paymentError }] = await Promise.all([
-    supabase.from("PaymentRequest").select("amountTnd,orderId,status")
+    supabase.from("PaymentRequest").select("*")
       .eq("employeeUserId", employeeId).gte("createdAt", from).lt("createdAt", to),
     supabase.from("Payment").select("amountTnd,collectedMethod")
       .eq("collectedByUserId", employeeId).eq("status", "paid").gte("collectedAt", from).lt("collectedAt", to),
@@ -130,21 +130,24 @@ async function dayStats(employeeId: string, day: string) {
   throwDatabaseError(requestError, "Could not load today's payments");
   throwDatabaseError(paymentError, "Could not load today's collections");
   const sum = (rows: { amountTnd: unknown }[]) => Number(rows.reduce((total, row) => total + Number(row.amountTnd), 0).toFixed(3));
-  const paidRequests = (requests ?? []).filter((row) => row.status === "paid");
-  // QR payments of orders also appear as a "wallet" Payment row: count them once, from the requests.
+  const paidRequests = (requests ?? []).filter((row) => row.status === "paid") as { amountTnd: unknown; orderId: string | null; collectedMethod?: string | null }[];
+  // Sales with an order also appear as a Payment row: count them once, from the Payment rows.
   const posSales = paidRequests.filter((row) => !row.orderId);
+  const posWallet = posSales.filter((row) => !row.collectedMethod || row.collectedMethod === "wallet");
+  const posCash = posSales.filter((row) => row.collectedMethod === "cash");
+  const posCard = posSales.filter((row) => row.collectedMethod === "card");
   const collected = payments ?? [];
   const cash = collected.filter((row) => row.collectedMethod === "cash");
   const card = collected.filter((row) => row.collectedMethod === "card");
   const wallet = collected.filter((row) => row.collectedMethod === "wallet");
   return {
     day,
-    walletTnd: Number((sum(posSales) + sum(wallet)).toFixed(3)),
-    walletCount: posSales.length + wallet.length,
-    cashTnd: sum(cash),
-    cashCount: cash.length,
-    cardTnd: sum(card),
-    cardCount: card.length,
+    walletTnd: Number((sum(posWallet) + sum(wallet)).toFixed(3)),
+    walletCount: posWallet.length + wallet.length,
+    cashTnd: Number((sum(cash) + sum(posCash)).toFixed(3)),
+    cashCount: cash.length + posCash.length,
+    cardTnd: Number((sum(card) + sum(posCard)).toFixed(3)),
+    cardCount: card.length + posCard.length,
     cancelledCount: (requests ?? []).filter((row) => row.status === "cancelled" || row.status === "expired").length,
   };
 }
@@ -204,12 +207,13 @@ router.get("/history", async (request, response) => {
   throwDatabaseError(paymentError, "Could not load history");
 
   const entries: HistoryEntry[] = [
-    ...(requests ?? []).map((row): HistoryEntry => ({
+    // A cash/card sale of an order is listed once, as the order's payment.
+    ...(requests ?? []).filter((row) => !(row.orderId && ["cash", "card"].includes(row.collectedMethod))).map((row): HistoryEntry => ({
       id: row.id,
       kind: "request",
       title: row.description || "Vente QR / NFC",
       amountTnd: Number(row.amountTnd),
-      method: row.status === "paid" ? "wallet" : null,
+      method: row.status === "paid" ? row.collectedMethod ?? "wallet" : null,
       status: row.refundedAt ? "refunded" : row.status === "pending" ? "expired" : row.status,
       at: row.createdAt,
     })),
@@ -418,6 +422,9 @@ function mapRequest(row: Record<string, any> | null) {
     paidAt: (row.paidAt ?? null) as string | null,
     expiresAt: row.expiresAt as string,
     createdAt: row.createdAt as string,
+    // Before migration 20261220250000 these fields do not exist: wallet / no choice.
+    method: row.status === "paid" ? ((row.collectedMethod ?? "wallet") as "wallet" | "cash" | "card") : null,
+    customerChoice: (row.customerChoice ?? null) as "cash" | "card" | null,
   };
 }
 
@@ -499,6 +506,37 @@ router.get("/payment-requests/:id", async (request, response) => {
   }
   response.set("Cache-Control", "no-store");
   response.json({ request: { ...mapRequest(data), payerFirstName: payer } });
+});
+
+// The employee confirms the customer paid in cash or by card on the terminal.
+router.post("/payment-requests/:id/collect", async (request, response) => {
+  const id = z.string().min(1).max(100).parse(request.params.id);
+  const { method } = z.object({ method: z.enum(["cash", "card"]) }).parse(request.body);
+  const { data, error } = await supabase.rpc("employee_collect_payment_request", {
+    p_request_id: id,
+    p_employee_id: request.userId,
+    p_method: method,
+  });
+  if (error) {
+    if (error.code === "PGRST202") {
+      throw new HttpError(503, "PAYMENT_MIGRATION_REQUIRED", "Apply migration 20261220250000_pay_point_cash_card.sql to record cash and card payments.");
+    }
+    if (error.message.includes("REQUEST_NOT_FOUND")) throw new HttpError(404, "REQUEST_NOT_FOUND", "This payment does not exist.");
+    if (error.message.includes("REQUEST_NOT_PENDING")) throw new HttpError(409, "REQUEST_NOT_PENDING", "This payment is already paid or cancelled.");
+    if (error.message.includes("ALREADY_PAID")) throw new HttpError(409, "ALREADY_PAID", "This order is already paid.");
+    throw new Error(`Could not record the payment: ${error.message}`);
+  }
+  const result = data as { requestId: string; orderId: string | null; amountTnd: number; method: "cash" | "card" };
+  await logActivity(request, {
+    action: "payment_collected",
+    entityType: result.orderId ? "order" : "payment_request",
+    entityId: result.orderId ?? result.requestId,
+    summary: `Paiement encaissé (${method === "card" ? "carte" : "espèces"}) · ${Number(result.amountTnd).toFixed(3)} TND`,
+    details: { method, amountTnd: Number(result.amountTnd), requestId: result.requestId },
+  });
+  const { data: row, error: reloadError } = await supabase.from("PaymentRequest").select("*").eq("id", id).maybeSingle();
+  throwDatabaseError(reloadError, "Could not reload the payment");
+  response.json({ request: mapRequest(row) });
 });
 
 router.post("/payment-requests/:id/cancel", async (request, response) => {

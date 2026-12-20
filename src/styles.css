@@ -1465,3 +1465,20 @@ h1, h2, h3, p { margin-top: 0; }
 .qr-scanner-frame { position: absolute; inset: 18%; border: 3px solid #fff; border-radius: 18px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .35); }
 .qr-scanner-help { margin: 0; color: #4e4a42; font-size: 14px; text-align: center; }
 .staff-preference { margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: #fdf6e3; border: 1px solid #f1dfae; color: #5d4a12; font-size: 14px; text-align: center; }
+
+/* Pay page: pay the employee in cash or by card when credit is too low */
+.pay-alternatives { display: grid; gap: 10px; margin-top: 6px; padding-top: 14px; border-top: 1px dashed #dfe6e1; }
+.pay-alternatives-title { font-size: 13px; font-weight: 800; color: #49564d; text-align: center; }
+.pay-alternatives-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pay-alt { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 92px; padding: 12px; border-radius: 16px; border: 1.5px solid #dfe6e1; background: #fff; color: #153d30; font: inherit; cursor: pointer; transition: border-color .15s, transform .15s, box-shadow .15s; }
+.pay-alt:hover:not(:disabled):not(.is-soon) { border-color: #1f6b4a; transform: translateY(-1px); box-shadow: 0 10px 20px -14px rgba(21,61,48,.6); }
+.pay-alt:disabled { opacity: .6; cursor: wait; }
+.pay-alt strong { font-size: 15px; }
+.pay-alt small { font-size: 12px; color: #6b766d; }
+.pay-alt-wide { flex-direction: row; justify-content: flex-start; gap: 12px; min-height: 64px; text-align: start; }
+.pay-alt-wide span { display: grid; gap: 2px; }
+.pay-alt.is-soon { cursor: default; opacity: .55; border-style: dashed; }
+.pay-handover { display: grid; justify-items: center; gap: 10px; text-align: center; padding: 8px 0; }
+.pay-handover strong { font-size: 16px; color: #153d30; }
+.pay-handover-wait { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #6b766d; }
+.staff-collect-manual { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }

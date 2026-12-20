@@ -378,6 +378,19 @@ function WalletTab({ t, money, date, balance, loading, error, transactions, next
   const [failure, setFailure] = useState("");
   const [receiptId, setReceiptId] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  // Came from a QR / NFC payment page without enough credit: offer to go back after recharging.
+  const [returnTo, setReturnTo] = useState<string | null>(() => {
+    try {
+      const target = window.sessionStorage.getItem("marcha-return-to");
+      return target && /^\/payer\/(?:e\/)?[A-Za-z0-9_-]+$/.test(target) ? target : null;
+    } catch { return null; }
+  });
+  const goBackToPayment = () => {
+    if (!returnTo) return;
+    try { window.sessionStorage.removeItem("marcha-return-to"); } catch { /* storage unavailable */ }
+    setReturnTo(null);
+    window.location.assign(returnTo);
+  };
 
   useEffect(() => {
     if (!focusRecharge) return;
@@ -421,6 +434,11 @@ function WalletTab({ t, money, date, balance, loading, error, transactions, next
           </form>
           {success && <p className="cd-success" role="status"><span className="cd-success-check"><Check size={14} /></span>{success}</p>}
           {failure && <p className="cd-error" role="alert">{failure}</p>}
+          {returnTo && (
+            <button type="button" className="cd-btn cd-btn-primary cd-return" onClick={goBackToPayment}>
+              <QrCode size={16} /> {t("Revenir au paiement")}
+            </button>
+          )}
         </Card>
       </div>
 

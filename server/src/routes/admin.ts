@@ -2162,8 +2162,23 @@ router.get("/finance", async (request, response) => {
     throw new HttpError(503, "PAYMENT_MIGRATION_REQUIRED", "Apply migration 20261220200000_pos_security_finance.sql to see the finance report.");
   }
   throwDatabaseError(error, "Could not load the finance report");
+  // Cash and card collected on QR sales without an order (migration 20261220250000).
+  // Sales with an order are already counted from their Payment row.
+  const summary = data as { realMoney?: { cashTnd: number; cardTnd: number }; daily?: { day: string; cashTnd: number; cardTnd: number }[] };
+  const { data: posRows, error: posError } = await supabase.from("PaymentRequest").select("amountTnd,paidAt,collectedMethod")
+    .eq("status", "paid").is("orderId", null).in("collectedMethod", ["cash", "card"])
+    .gte("paidAt", from.toISOString()).lt("paidAt", to.toISOString());
+  if (!posError && summary?.realMoney) {
+    for (const row of posRows ?? []) {
+      const key = row.collectedMethod === "card" ? "cardTnd" : "cashTnd";
+      const amount = Number(row.amountTnd);
+      summary.realMoney[key] = Number((Number(summary.realMoney[key]) + amount).toFixed(3));
+      const day = summary.daily?.find((entry) => entry.day === tunisDate(new Date(row.paidAt)));
+      if (day) day[key] = Number((Number(day[key]) + amount).toFixed(3));
+    }
+  }
   response.set("Cache-Control", "no-store");
-  response.json({ period, from: from.toISOString(), to: to.toISOString(), summary: data });
+  response.json({ period, from: from.toISOString(), to: to.toISOString(), summary });
 });
 
 router.get("/payment-requests", async (request, response) => {
@@ -2202,6 +2217,7 @@ router.get("/payment-requests", async (request, response) => {
       createdAt: row.createdAt,
       paidAt: row.paidAt ?? null,
       refundedAt: row.refundedAt ?? null,
+      method: row.status === "paid" ? row.collectedMethod ?? "wallet" : null,
       employeeName: names.get(row.employeeUserId) ?? "Compte supprimé",
       payerName: row.paidByUserId ? names.get(row.paidByUserId) ?? "Compte supprimé" : null,
     })),
@@ -2218,6 +2234,10 @@ router.get("/payment-requests/:id/receipt", async (request, response) => {
 
 router.post("/payment-requests/:id/refund", async (request, response) => {
   const id = z.string().min(1).max(100).parse(request.params.id);
+  const { data: existing } = await supabase.from("PaymentRequest").select("*").eq("id", id).maybeSingle();
+  if (existing && ["cash", "card"].includes(existing.collectedMethod)) {
+    throw new HttpError(409, "REFUND_IN_PERSON", "This sale was paid in cash or by card: refund it the same way, not with MARCHA credit.");
+  }
   const { data, error } = await supabase.rpc("refund_payment_request", { p_request_id: id, p_actor: request.userId });
   if (error) {
     if (error.code === "PGRST202") {

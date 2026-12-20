@@ -288,3 +288,4 @@ button.cd-tx:hover { background: var(--cd-bg); }
 @media (prefers-reduced-motion: reduce) {
   .cd *, .cd *::before, .cd *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+.cd-return { width: 100%; margin-top: 14px; }

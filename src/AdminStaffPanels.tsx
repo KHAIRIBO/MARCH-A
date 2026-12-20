@@ -534,7 +534,10 @@ type QrPayment = {
   refundedAt: string | null;
   employeeName: string;
   payerName: string | null;
+  method?: "wallet" | "cash" | "card" | null;
 };
+
+const qrMethodLabels: Record<string, string> = { wallet: "Crédit", cash: "Espèces", card: "Carte" };
 
 const periods = [
   { id: "today", label: "Aujourd’hui" },
@@ -803,10 +806,10 @@ export function AdminFinancePanel({ onError, onNotice }: PanelProps) {
                 <td>{payment.payerName ?? "—"}</td>
                 <td>{payment.description ?? (payment.orderId ? "Commande" : "Vente")}</td>
                 <td>{formatPrice(payment.amountTnd)}</td>
-                <td>{payment.refundedAt ? "Remboursé" : qrStatusLabels[payment.status]}</td>
+                <td>{payment.refundedAt ? "Remboursé" : qrStatusLabels[payment.status]}{payment.method ? ` · ${qrMethodLabels[payment.method]}` : ""}</td>
                 <td className="admin-row-actions">
                   {payment.status === "paid" && <button className="admin-text-button" onClick={() => setReceiptId(payment.id)}><ReceiptText size={13} /> Reçu</button>}
-                  {payment.status === "paid" && !payment.refundedAt && !payment.orderId && (
+                  {payment.status === "paid" && !payment.refundedAt && !payment.orderId && (payment.method ?? "wallet") === "wallet" && (
                     <button className="admin-text-button danger" disabled={refunding === payment.id} onClick={() => void refund(payment)}>
                       <Undo2 size={13} /> {refunding === payment.id ? "…" : "Rembourser"}
                     </button>

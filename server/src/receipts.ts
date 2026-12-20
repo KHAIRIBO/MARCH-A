@@ -66,7 +66,7 @@ export async function paymentRequestReceipt(id: string): Promise<Owned<Receipt> 
       kind: row.orderId ? "order" : "pos_sale",
       title: row.orderId ? `Commande ${order.orderNumber ?? ""}`.trim() : (row.description || "Achat MARCHA"),
       status: refundedAt ? "refunded" : row.status,
-      method: row.status === "paid" ? "wallet" : null,
+      method: row.status === "paid" ? row.collectedMethod ?? "wallet" : null,
       amountTnd: Number(row.amountTnd),
       date: row.paidAt ?? row.createdAt,
       orderNumber: order.orderNumber,

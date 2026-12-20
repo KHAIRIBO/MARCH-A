@@ -60,13 +60,25 @@ async function expireRequest(requestId: string, employeeId: string, amountTnd: n
   });
 }
 
+const requestColumns = "id,amountTnd,description,orderId,status,expiresAt,paidAt,createdAt";
+const isCashCardMissing = (error: { message?: string } | null) => Boolean(error?.message && /collectedMethod|customerChoice|collectedByUserId/.test(error.message));
+
+/** Latest request of a pay point; works before migration 20261220250000 too (no cash/card fields). */
+async function latestRequest(employeeId: string) {
+  const query = (columns: string) => supabase.from("PaymentRequest").select(columns)
+    .eq("employeeUserId", employeeId).order("createdAt", { ascending: false }).limit(1);
+  let result = await query(`${requestColumns},customerChoice`);
+  if (isCashCardMissing(result.error)) result = await query(requestColumns);
+  return result as unknown as { data: Record<string, any>[] | null; error: { message: string } | null };
+}
+
 router.get("/employee/:token", async (request, response) => {
   const token = parseToken(request.params.token);
   const employeeId = await loadPayPoint(token);
+  const watch = z.string().min(1).max(100).optional().catch(undefined).parse(request.query.watch || undefined);
   const [{ data: employee, error: employeeError }, { data: requests, error: requestError }] = await Promise.all([
     supabase.from("User").select("firstName,isActive").eq("id", employeeId).maybeSingle(),
-    supabase.from("PaymentRequest").select("id,amountTnd,description,orderId,status,expiresAt,paidAt,createdAt")
-      .eq("employeeUserId", employeeId).order("createdAt", { ascending: false }).limit(1),
+    latestRequest(employeeId),
   ]);
   if (employeeError) throw new Error(`Could not load employee: ${employeeError.message}`);
   if (requestError) throw new Error(`Could not load payment: ${requestError.message}`);
@@ -89,6 +101,16 @@ router.get("/employee/:token", async (request, response) => {
     }));
   }
 
+  // The customer who chose cash or card waits on this page: tell them when the employee confirms.
+  let watched: { id: string; status: string; method: string | null; amountTnd: number } | null = null;
+  if (watch) {
+    const { data: row, error: watchError } = await supabase.from("PaymentRequest")
+      .select("id,status,amountTnd,collectedMethod").eq("id", watch).eq("employeeUserId", employeeId).maybeSingle();
+    if (!watchError && row) {
+      watched = { id: row.id, status: row.status, method: row.status === "paid" ? row.collectedMethod ?? "wallet" : null, amountTnd: Number(row.amountTnd) };
+    }
+  }
+
   response.set("Cache-Control", "no-store");
   response.json({
     employeeFirstName: employee.firstName,
@@ -98,10 +120,37 @@ router.get("/employee/:token", async (request, response) => {
         amountTnd: Number(open.amountTnd),
         description: open.description,
         expiresAt: open.expiresAt,
+        customerChoice: open.customerChoice ?? null,
         items,
       }
       : null,
+    watched,
   });
+});
+
+// The customer says how they will pay the employee (cash or card on the terminal).
+// It only informs the employee: nothing is paid until the employee confirms.
+// No account needed: a customer without MARCHA credit can still pay in cash.
+router.post("/employee/:token/requests/:id/choice", async (request, response) => {
+  const token = parseToken(request.params.token);
+  const requestId = z.string().min(1).max(100).parse(request.params.id);
+  const { method } = z.object({ method: z.enum(["cash", "card"]) }).parse(request.body);
+  const employeeId = await loadPayPoint(token);
+  const { data, error } = await supabase.from("PaymentRequest").update({ customerChoice: method })
+    .eq("id", requestId).eq("employeeUserId", employeeId).eq("status", "pending").gt("expiresAt", new Date().toISOString())
+    .select("id,amountTnd").maybeSingle();
+  if (isCashCardMissing(error)) {
+    throw new HttpError(503, "PAYMENT_MIGRATION_REQUIRED", "Apply migration 20261220250000_pay_point_cash_card.sql to pay in cash or by card.");
+  }
+  if (error) throw new Error(`Could not save the payment choice: ${error.message}`);
+  if (!data) throw new HttpError(409, "REQUEST_NOT_PENDING", "This amount is no longer waiting for payment.");
+  await notify(employeeId, {
+    type: "payment_choice",
+    title: method === "cash" ? "Le client paie en espèces" : "Le client paie par carte",
+    body: `${Number(data.amountTnd).toFixed(3)} TND · confirmez quand c'est encaissé.`,
+    link: "/employe",
+  });
+  response.json({ ok: true, method });
 });
 
 router.post("/employee/:token/requests/:id/wallet", requireUser, payLimiter, async (request, response) => {
