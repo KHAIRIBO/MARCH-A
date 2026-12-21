@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>MARCHA cover · A bento</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@600;700;800&family=Nunito+Sans:wght@600;700;800&family=Noto+Sans+Arabic:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1920px; height: 1080px; overflow: hidden; position: relative; color: #fff; font-family: "Nunito Sans", sans-serif;
+    background:
+      radial-gradient(900px 640px at 78% 8%, rgba(8, 127, 66, .55), transparent 62%),
+      radial-gradient(760px 620px at 4% 100%, rgba(8, 127, 66, .38), transparent 64%),
+      radial-gradient(520px 380px at 46% 104%, rgba(242, 137, 43, .14), transparent 70%),
+      linear-gradient(155deg, #07331f 0%, #041a10 58%, #03120b 100%); }
+  .grain { position: absolute; inset: 0; opacity: .5; mix-blend-mode: soft-light; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"); }
+
+  .brand { position: absolute; left: 112px; top: 92px; font: 800 44px/1 Rubik; letter-spacing: .035em; }
+  .brand b { color: #63dd95; font-weight: 800; }
+  .copy { position: absolute; left: 112px; top: 318px; }
+  .kicker { font: 800 19px/1 "Nunito Sans"; letter-spacing: .26em; text-transform: uppercase; color: #7fd8a3; }
+  h1 { margin-top: 30px; font: 800 150px/.94 Rubik; letter-spacing: -.045em; }
+  h1 i { font-style: normal; color: #f2892b; }
+  .stack { position: absolute; left: 112px; bottom: 86px; font: 700 22px/1 "Nunito Sans"; letter-spacing: .02em; color: rgba(255, 255, 255, .5); }
+
+  .card { position: absolute; overflow: hidden; border-radius: 28px; background: #faf8f0;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .14), 0 34px 80px rgba(0, 0, 0, .5); }
+  .card::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .5); }
+  .tag { position: absolute; z-index: 2; left: 14px; top: 14px; display: inline-flex; align-items: center; gap: 10px;
+    padding: 10px 18px 10px 14px; border-radius: 999px; background: #062416; color: #fff;
+    font: 800 20px/1 "Nunito Sans"; letter-spacing: .01em; box-shadow: 0 8px 24px rgba(0, 0, 0, .25); }
+  .tag::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #4fd486; }
+  .tag.right { left: auto; right: 14px; }
+  .tag.right::before { display: none; }
+  .ar { font-family: "Noto Sans Arabic", sans-serif; font-weight: 700; }
+
+  .store { left: 818px; top: 78px; width: 1012px; height: 388px; }
+  .till { left: 818px; top: 486px; width: 380px; height: 514px; }
+  .admin { left: 1218px; top: 486px; width: 612px; height: 514px; }
+</style>
+</head>
+<body>
+  <div class="grain"></div>
+  <div class="brand">MARCH<b>A</b></div>
+  <div class="copy">
+    <div class="kicker">Grocery marketplace · Tunisia</div>
+    <h1>Shop<i>.</i><br />Pay<i>.</i><br />Manage<i>.</i></h1>
+  </div>
+  <div class="stack">React · Node.js · Supabase</div>
+
+  <div class="card store" data-crop="346,512,1452,556"><img src="../build/cover/store.png" alt="" />
+    <span class="tag">Storefront</span><span class="tag right">FR · <span class="ar">العربية</span></span></div>
+  <div class="card till" data-crop="482,129,656,888"><img src="../build/cover/tillqr.png" alt="" />
+    <span class="tag">Till · QR &amp; NFC</span></div>
+  <div class="card admin" data-crop="0,172,1080,908"><img src="../build/cover/finance.png" alt="" />
+    <span class="tag">Back office</span></div>
+
+<script>
+  // Show the crop [x, y, w, h] of each screenshot, covering its box.
+  function fit() {
+    for (const box of document.querySelectorAll("[data-crop]")) {
+      const [x, y, w, h] = box.dataset.crop.split(",").map(Number);
+      const img = box.querySelector("img");
+      const bw = box.clientWidth, bh = box.clientHeight, s = Math.max(bw / w, bh / h);
+      Object.assign(img.style, { position: "absolute", maxWidth: "none", width: img.naturalWidth * s + "px", height: img.naturalHeight * s + "px",
+        left: (bw - w * s) / 2 - x * s + "px", top: (bh - h * s) / 2 - y * s + "px" });
+    }
+  }
+  window.addEventListener("load", fit);
+</script>
+</body>
+</html>

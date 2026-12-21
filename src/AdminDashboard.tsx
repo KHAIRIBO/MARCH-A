@@ -577,8 +577,8 @@ export default function AdminDashboard() {
 
   // Shop labels: name, price and a QR code that opens the product page. The till reads
   // the QR and always takes the price from the server, so an old label cannot change it.
-  const printProductLabels = async () => {
-    const chosen = selectedProductIds.length ? products.filter((product) => selectedProductIds.includes(product.id)) : products;
+  const printProductLabels = async (only?: AdminProduct[]) => {
+    const chosen = only ?? (selectedProductIds.length ? products.filter((product) => selectedProductIds.includes(product.id)) : products);
     if (!chosen.length) return;
     const popup = window.open("", "_blank", "width=900,height=700");
     if (!popup) { setError("Autorisez les fenêtres pop-up pour imprimer les étiquettes."); return; }
@@ -1280,6 +1280,7 @@ export default function AdminDashboard() {
                   <td>{new Date(product.updatedAt).toLocaleDateString("fr-TN")}</td>
                   <td className="admin-product-actions">
                     <button className="admin-text-button" onClick={() => editProduct(product)}>Modifier</button>
+                    <button className="admin-text-button" onClick={() => void printProductLabels([product])} title="Imprimer l’étiquette QR de ce produit pour la caisse">QR</button>
                     <button className="admin-text-button" onClick={() => viewProduct(product)}>Voir</button>
                     <button className="admin-text-button" onClick={() => duplicateProduct(product)}>Dupliquer</button>
                     <button className="admin-text-button" disabled={product.status === "archived"} onClick={() => togglePublishProduct(product)}>{product.status === "published" ? "Dépublier" : "Publier"}</button>

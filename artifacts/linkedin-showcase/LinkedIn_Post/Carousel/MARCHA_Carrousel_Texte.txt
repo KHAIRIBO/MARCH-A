@@ -1,0 +1,13 @@
+Comment fonctionne MARCHA, de la boutique en ligne à la caisse du magasin ? 🛒
+
+En 9 slides :
+• le projet et ses trois outils : boutique, caisse, back-office
+• le paiement en magasin par QR ou NFC, avec le portefeuille client
+• l'architecture : React, Express, Supabase
+• les choix techniques pour l'argent et la sécurité
+
+Toutes les captures viennent de l'app réelle, avec des comptes de démo. La démo vidéo de 90 s est sur mon profil.
+
+Vos retours sont les bienvenus, surtout si vous travaillez dans le retail, le paiement ou l'e-commerce.
+
+#React #TypeScript #NodeJS #Supabase #Tunisie

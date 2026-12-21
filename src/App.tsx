@@ -808,6 +808,7 @@ function App() {
 
 const storeTracks = [
   { src: "/Libera - Carol of the Bells (New).mp3", title: "Libera - Carol of the Bells" },
+  { src: "/Месяц.mp3", title: "Месяц" },
   { src: "/JUL - Bwo.mp3", title: "JUL - Bwo" },
   { src: "/Green_Leaf_Design.mp3", title: "Green Leaf Design" },
   { src: "/The_Architect_s_Desk.mp3", title: "The Architect's Desk" },

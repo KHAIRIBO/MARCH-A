@@ -1,0 +1,24 @@
+From the storefront to the shop's cash desk to the back office: one platform, in 90 seconds. 🛒
+
+This is MARCHA, "Le marché, à portée de main.": a full-stack grocery marketplace for Tunisia. Everything in the video was recorded on the real app with demo accounts.
+
+What you'll see:
+🛍️ Storefront: search, categories, featured products, product pages, favourites, and a cart whose prices the server checks again when the order is placed.
+🌍 French and Arabic: one click switches the storefront to Arabic, right to left.
+👤 Customer account: a wallet with a 1,000 DT welcome credit (store credit), single-use recharge codes and a full transaction history.
+🏪 Shop till: scan the product labels and the server prices the cart, not the browser.
+📱 QR & NFC payment: the customer scans the till's QR code or taps its NFC tag. With enough credit, the wallet pays by itself after a 2-second countdown, and both screens confirm.
+📊 Back office: orders with staff assignment, products with a printable QR price label each, finances that keep real money and store credit apart, encrypted recharge codes, and staff accounts with an activity log.
+
+Some engineering choices behind it:
+• Wallet payments, top-ups and refunds run inside PostgreSQL functions with row locks, and only the server can call them.
+• The payer comes from the logged-in session, never from a user ID sent by the browser.
+• Store credit is reported separately from the real money collected in cash or by card.
+• Zod validation, rate limiting, Helmet, and recharge codes encrypted with AES-256-GCM.
+• A bilingual storefront: French, and Arabic with a right-to-left layout.
+
+Stack: React 18 · TypeScript · Vite · Node.js · Express 5 · Zod · Supabase (PostgreSQL) · Web NFC · BarcodeDetector API
+
+Feedback is welcome, especially from people working in retail, payments or e-commerce.
+
+#FullStack #React #TypeScript #Ecommerce #Tunisia

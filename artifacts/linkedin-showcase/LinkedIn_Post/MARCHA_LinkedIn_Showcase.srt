@@ -1,0 +1,67 @@
+1
+00:00:00,800 --> 00:00:05,200
+MARCHA — Le marché, à portée de main.
+
+2
+00:00:05,800 --> 00:00:09,900
+Discover a smarter shopping experience.
+
+3
+00:00:10,000 --> 00:00:15,800
+Search, categories and featured products from the live catalogue.
+
+4
+00:00:16,300 --> 00:00:20,800
+French or Arabic: one click switches the storefront, right to left.
+
+5
+00:00:21,300 --> 00:00:27,300
+Browse by category and add to cart in one click.
+
+6
+00:00:27,400 --> 00:00:31,300
+Keep your favourites for later.
+
+7
+00:00:31,800 --> 00:00:36,300
+Every product page: gallery, unit price, stock and quantity.
+
+8
+00:00:36,800 --> 00:00:42,800
+At checkout the server re-validates the prices; the payment method comes next.
+
+9
+00:00:43,300 --> 00:00:47,000
+Your shopping. Your account. Your credit.
+
+10
+00:00:47,100 --> 00:00:51,800
+A 1,000 DT welcome credit, single-use recharge codes and a full history.
+
+11
+00:00:52,300 --> 00:00:56,800
+Seamless payments. Scan the product labels: the server prices the cart.
+
+12
+00:00:57,300 --> 00:01:01,000
+The customer scans the till's QR code or taps its NFC tag.
+
+13
+00:01:01,100 --> 00:01:08,700
+With enough credit, the wallet pays by itself — and both screens confirm.
+
+14
+00:01:09,200 --> 00:01:13,000
+One platform. Complete control.
+
+15
+00:01:13,100 --> 00:01:22,300
+Orders, products and QR labels, finances, recharge codes and staff.
+
+16
+00:01:22,900 --> 00:01:26,400
+MARCHA — Redefining the shopping experience.
+
+17
+00:01:26,500 --> 00:01:29,700
+Built with vision. Designed for people.

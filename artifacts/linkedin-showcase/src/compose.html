@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>MARCHA showcase compositor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@500;600;700;800;900&family=Nunito+Sans:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  :root { --green: #087f42; --deep: #064b2d; --cream: #faf8f0; --white: #fff; --orange: #f07c1b; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--cream); }
+  body { font-family: "Nunito Sans", Rubik, sans-serif; color: var(--deep); position: relative; }
+  .layer { position: absolute; inset: 0; }
+  #bg { background: var(--cream); }
+  #glowA { position: absolute; width: 1400px; height: 1400px; border-radius: 50%; background: radial-gradient(circle, rgba(8,127,66,.16), rgba(8,127,66,0) 62%); }
+  #glowB { position: absolute; width: 1100px; height: 1100px; border-radius: 50%; background: radial-gradient(circle, rgba(240,124,27,.10), rgba(240,124,27,0) 60%); }
+  #dark { background: radial-gradient(120% 90% at 30% 20%, #0c6a3c 0%, #064b2d 55%, #04331f 100%); }
+  #dark .grid { position: absolute; inset: -200px; background-image: linear-gradient(rgba(255,255,255,.045) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.045) 1px, transparent 1px); background-size: 80px 80px; }
+  #dark .halo { position: absolute; width: 1200px; height: 1200px; border-radius: 50%; background: radial-gradient(circle, rgba(140,220,160,.22), rgba(140,220,160,0) 60%); }
+
+  .caption { position: absolute; left: 0; right: 0; top: 40px; text-align: center; }
+  .kicker { display: inline-flex; align-items: center; gap: 12px; font: 800 19px "Nunito Sans", Rubik; letter-spacing: .22em; text-transform: uppercase; color: var(--green); }
+  .kicker i { width: 34px; height: 2px; background: var(--green); display: block; }
+  .title { font: 700 56px/1.08 Rubik, sans-serif; letter-spacing: -.02em; color: var(--deep); margin-top: 12px; }
+  .sub { font: 600 25px "Nunito Sans", Rubik; color: #4b6b5a; margin-top: 12px; }
+
+  .window { position: absolute; overflow: hidden; border-radius: 22px; background: #fff; box-shadow: 0 40px 90px rgba(6,75,45,.22), 0 8px 24px rgba(6,75,45,.12); outline: 1px solid rgba(6,75,45,.10); }
+  .window img { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  .window .mask { position: absolute; overflow: hidden; border-radius: 10px; z-index: 2; box-shadow: 0 0 0 1px rgba(6,75,45,.06); }
+  .window .mask img { filter: blur(9px); }
+
+  #phone { position: absolute; width: 392px; height: 820px; border-radius: 58px; background: #0d1512; padding: 14px; box-shadow: 0 50px 100px rgba(6,75,45,.30), inset 0 0 0 2px #2c3a34; }
+  #phone .screen { position: relative; width: 100%; height: 100%; border-radius: 45px; overflow: hidden; background: #f6f5ef; }
+  #phone img { position: absolute; left: 0; top: 0; width: 364px; }
+  #phone .notch { position: absolute; top: 12px; left: 50%; width: 110px; height: 30px; margin-left: -55px; border-radius: 20px; background: #0d1512; z-index: 2; }
+  .tag { position: absolute; display: inline-flex; align-items: center; gap: 10px; padding: 12px 22px; border-radius: 999px; background: var(--deep); color: #fff; font: 800 20px "Nunito Sans", Rubik; box-shadow: 0 14px 30px rgba(6,75,45,.25); white-space: nowrap; }
+  .tag b { color: #9be3b4; font-weight: 800; }
+  .tag::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #9be3b4; flex: none; }
+
+  .brand { position: absolute; left: 0; right: 0; text-align: center; color: #fff; }
+  .word { font: 800 200px/1 Rubik; letter-spacing: .06em; display: inline-flex; }
+  .word span { display: inline-block; will-change: transform, opacity; }
+  .word .leaf { color: #8fe0a8; }
+  .tagline { font: 600 44px Rubik; color: #e9f5ec; margin-top: 26px; letter-spacing: -.01em; }
+  .tagline em { font-style: normal; color: #ffb36b; }
+  .small { font: 700 22px "Nunito Sans"; letter-spacing: .28em; text-transform: uppercase; color: #9fd8b2; }
+  .line { height: 3px; background: linear-gradient(90deg, transparent, #9be3b4, transparent); margin: 0 auto; }
+  .chips { display: inline-flex; gap: 14px; }
+  .chips span { padding: 10px 20px; border-radius: 999px; border: 1px solid rgba(255,255,255,.25); color: #dff1e5; font: 700 20px "Nunito Sans"; }
+
+  #wipe { pointer-events: none; }
+  #wipe div { position: absolute; top: -10%; height: 120%; width: 70%; transform: skewX(-12deg); }
+  #wipe .w1 { background: var(--green); }
+  #wipe .w2 { background: var(--deep); }
+  #vignette { pointer-events: none; background: radial-gradient(120% 100% at 50% 50%, transparent 65%, rgba(4,40,24,.10) 100%); }
+  /* Loads the Arabic glyphs of Rubik before the first frame is rendered. */
+  #preload { position: absolute; left: -9999px; top: 0; font: 700 56px Rubik; }
+</style>
+</head>
+<body>
+  <div id="preload">Français · العربية <b style="font-family: 'Nunito Sans'">العربية</b></div>
+  <div id="bg" class="layer"><div id="glowA"></div><div id="glowB"></div></div>
+  <div id="dark" class="layer"><div class="grid"></div><div class="halo"></div></div>
+
+  <div id="site" class="layer">
+    <div class="caption" id="caption"><div class="kicker" id="kicker"><i></i><span></span><i></i></div><div class="title" id="title"></div><div class="sub" id="sub"></div></div>
+    <div class="window" id="winB"><img id="imgB" alt="" /></div>
+    <div class="window" id="winA"><img id="imgA" alt="" /></div>
+    <div id="phone"><div class="screen"><div class="notch"></div><img id="imgP" alt="" /></div></div>
+    <div class="tag" id="tag"></div>
+  </div>
+
+  <div id="opening" class="layer">
+    <div class="brand" style="top: 330px">
+      <div class="small" id="o-small">A Tunisian grocery marketplace</div>
+      <div class="word" id="o-word" style="margin-top: 26px"></div>
+      <div class="line" id="o-line" style="margin-top: 30px"></div>
+      <div class="tagline" id="o-tag">Le marché, <em>à portée de main.</em></div>
+    </div>
+  </div>
+
+  <div id="closing" class="layer">
+    <div class="brand" style="top: 270px">
+      <div class="word" id="c-word"></div>
+      <div class="tagline" id="c-tag">Redefining the shopping experience.</div>
+      <div class="line" id="c-line" style="margin-top: 36px"></div>
+      <div class="small" id="c-small" style="margin-top: 34px">Built with vision. Designed for people.</div>
+      <div class="chips" id="c-chips" style="margin-top: 52px"></div>
+    </div>
+  </div>
+
+  <div id="vignette" class="layer"></div>
+  <div id="wipe" class="layer"><div class="w2"></div><div class="w1"></div></div>
+
+<script>
+const TL = window.TIMELINE;          // injected by render.cjs
+const SEQ = window.SEQ;              // { clip: frameCount }
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, k) => a + (b - a) * k;
+const easeInOut = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const easeBack = (x) => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+
+const BOX = { x: 300, y: 228, w: 1320, h: 742.5 };     // website window
+const SPLIT_BOX = { x: 130, y: 300, w: 1150, h: 647 }; // till window beside the phone
+const XFADE = .5;                                       // cross-dissolve between shots
+
+function letters(el, text) { el.innerHTML = [...text].map((c, i) => `<span class="${i === text.length - 1 ? "leaf" : ""}">${c}</span>`).join(""); }
+letters($("o-word"), "MARCHA"); letters($("c-word"), "MARCHA");
+$("c-chips").innerHTML = TL.closingChips.map((c) => `<span>${c}</span>`).join("");
+
+const sceneAt = (t) => TL.scenes.find((s) => t >= s.start && t < s.end) || TL.scenes[TL.scenes.length - 1];
+const prevScene = (scene) => TL.scenes[TL.scenes.indexOf(scene) - 1];
+const shotAt = (t) => TL.shots.find((s) => t >= s.start && t < s.end);
+// The shot to dissolve from: the previous one in the scene, or the last one of the previous scene when
+// this scene continues the chapter (soft).
+function prevShot(shot) {
+  const i = TL.shots.indexOf(shot);
+  if (i <= 0) return null;
+  const p = TL.shots[i - 1];
+  if (p.scene === shot.scene) return p;
+  return TL.scenes.find((s) => s.id === shot.scene).soft ? p : null;
+}
+
+function srcTime(shot, t) {
+  if (shot.still != null) return shot.still;
+  let piece = shot.map[0];
+  for (const p of shot.map) if (t >= p[0]) piece = p;
+  return piece[1] + (t - piece[0]) * piece[2];
+}
+function frameUrl(clip, s) {
+  const n = clamp(Math.round(s * TL.FPS) + 1, 1, SEQ[clip]);
+  return `../build/seq/${clip}/f_${String(n).padStart(5, "0")}.jpg`;
+}
+const loads = [];
+function setImg(img, url) {
+  if (img.dataset.url === url) return;
+  img.dataset.url = url;
+  img.src = url;
+  loads.push(img.decode().catch(() => {}));
+}
+function placeWindow(win, img, shot, t, box) {
+  const k = shot.ease ? easeInOut(prog(t, shot.start, shot.start + shot.ease)) : easeInOut(prog(t, shot.start, shot.end));
+  const r = shot.rect0.map((v, i) => lerp(v, shot.rect1[i], k));
+  Object.assign(win.style, { left: box.x + "px", top: box.y + "px", width: box.w + "px", height: box.h + "px" });
+  const scale = box.w / r[2];
+  img.style.transform = `translate(${-r[0] * scale}px, ${-r[1] * scale}px) scale(${scale})`;
+  const src = srcTime(shot, t);
+  const url = frameUrl(shot.clip, src);
+  setImg(img, url);
+  // Blur masks in source coordinates (the demo recharge code while it is typed and checked).
+  const active = (shot.masks || []).filter((m) => src >= m.from && src <= m.to);
+  while (win.querySelectorAll(".mask").length < active.length) {
+    const m = document.createElement("div"); m.className = "mask"; m.innerHTML = '<img alt="" />'; win.appendChild(m);
+  }
+  [...win.querySelectorAll(".mask")].forEach((el, i) => {
+    const m = active[i];
+    el.style.display = m ? "" : "none";
+    if (!m) return;
+    const [mx, my, mw, mh] = m.rect;
+    Object.assign(el.style, { left: (mx - r[0]) * scale + "px", top: (my - r[1]) * scale + "px", width: mw * scale + "px", height: mh * scale + "px" });
+    const inner = el.querySelector("img");
+    inner.style.transform = `translate(${-mx * scale}px, ${-my * scale}px) scale(${scale})`;
+    setImg(inner, url);
+  });
+}
+
+function show(el, on) { el.style.display = on ? "" : "none"; }
+
+// Caption: animated in at the start of each scene; in a soft scene the previous caption fades out first
+// and an unchanged kicker stays in place.
+function renderCaption(t, scene) {
+  const prev = scene.soft ? prevScene(scene) : null;
+  const OUT = .28;
+  const kicker = $("kicker"), title = $("title"), sub = $("sub");
+  if (prev && t < scene.start + OUT) {
+    const o = easeInOut(prog(t, scene.start, scene.start + OUT));
+    kicker.querySelector("span").textContent = prev.kicker; title.textContent = prev.title; sub.textContent = prev.sub;
+    kicker.style.cssText = prev.kicker === scene.kicker ? "" : `opacity:${1 - o}`;
+    title.style.cssText = `opacity:${1 - o};transform:translateY(${-o * 16}px)`;
+    sub.style.cssText = `opacity:${1 - o};transform:translateY(${-o * 12}px)`;
+    return;
+  }
+  const s0 = prev ? scene.start + OUT - .4 : scene.start;
+  const a = prev && prev.kicker === scene.kicker ? 1 : easeOut(prog(t, s0 + .25, s0 + .95));
+  const b = easeOut(prog(t, s0 + .45, s0 + 1.15));
+  const c = easeOut(prog(t, s0 + .65, s0 + 1.35));
+  kicker.querySelector("span").textContent = scene.kicker; title.textContent = scene.title; sub.textContent = scene.sub;
+  kicker.style.cssText = `opacity:${a};transform:translateY(${(1 - a) * 18}px)`;
+  title.style.cssText = `opacity:${b};transform:translateY(${(1 - b) * 26}px)`;
+  sub.style.cssText = `opacity:${c};transform:translateY(${(1 - c) * 20}px)`;
+}
+
+// Label under the window; fades out unless another label follows right away.
+function renderLabel(t, box, split) {
+  const tag = $("tag");
+  const lab = TL.labels.find((l) => t >= l[0] && t < l[1]);
+  show(tag, !!lab);
+  if (!lab) return;
+  const li = easeOut(prog(t, lab[0], lab[0] + .35));
+  const followed = TL.labels.some((l) => l !== lab && l[0] >= lab[1] - 1e-3 && l[0] - lab[1] < .3);
+  const lo = followed ? 1 : 1 - easeInOut(prog(t, lab[1] - .25, lab[1]));
+  tag.innerHTML = lab[2];
+  tag.style.top = (box.y + box.h + (split ? 21 : 18) + (1 - li) * 14) + "px";
+  tag.style.left = split ? box.x + "px" : "960px";
+  tag.style.transform = split ? "" : "translateX(-50%)";
+  tag.style.opacity = li * lo;
+}
+
+function renderSite(t, scene) {
+  const shot = shotAt(t);
+  const winA = $("winA"), winB = $("winB"), phone = $("phone");
+  renderCaption(t, scene);
+
+  const split = scene.layout === "split";
+  const box = split ? SPLIT_BOX : BOX;
+  const enter = scene.soft ? 1 : easeOut(prog(t, scene.start + .1, scene.start + 1.0));
+  show(phone, split); show(winB, false);
+
+  if (split) {
+    const pin = easeBack(prog(t, scene.start + .3, scene.start + 1.2));
+    phone.style.left = "1400px"; phone.style.top = (232 + (1 - pin) * 120) + "px"; phone.style.opacity = clamp(pin * 1.4);
+    setImg($("imgP"), frameUrl(shot.phone, srcTime(shot, t)));
+  }
+  renderLabel(t, box, split);
+
+  winA.style.opacity = enter;
+  placeWindow(winA, $("imgA"), shot, t, box);
+  winA.style.transform = `translateY(${(1 - enter) * 50}px)`;
+
+  // Cross-dissolve from the previous shot (same scene, or the previous scene of the same chapter).
+  const prev = prevShot(shot);
+  if (prev && t < shot.start + XFADE) {
+    show(winB, true);
+    placeWindow(winB, $("imgB"), prev, Math.min(t, prev.end - .001), box);
+    winB.style.opacity = 1; winB.style.transform = "";
+    winA.style.opacity = easeInOut(prog(t, shot.start, shot.start + XFADE));
+  }
+
+  // Background drift.
+  $("glowA").style.transform = `translate(${-300 + Math.sin(t * .21) * 140}px, ${-500 + Math.cos(t * .17) * 90}px)`;
+  $("glowB").style.transform = `translate(${1150 + Math.cos(t * .19) * 120}px, ${450 + Math.sin(t * .23) * 80}px)`;
+}
+
+function renderWord(el, t, start, stagger) {
+  [...el.children].forEach((s, i) => {
+    const k = easeBack(prog(t, start + i * stagger, start + i * stagger + .6));
+    s.style.opacity = clamp(k * 1.5);
+    s.style.transform = `translateY(${(1 - k) * 90}px) rotate(${(1 - k) * 8}deg)`;
+  });
+}
+function renderDark(t) {
+  const g = document.querySelector("#dark .grid");
+  g.style.transform = `translate(${-(t * 12) % 80}px, ${-(t * 8) % 80}px) perspective(800px) rotateX(${8 + Math.sin(t * .3) * 2}deg)`;
+  const h = document.querySelector("#dark .halo");
+  h.style.transform = `translate(${200 + Math.sin(t * .4) * 160}px, ${-300 + Math.cos(t * .3) * 80}px)`;
+}
+
+function renderOpening(t) {
+  renderDark(t);
+  const s = easeOut(prog(t, .4, 1.2));
+  $("o-small").style.cssText = `opacity:${s};letter-spacing:${lerp(.6, .28, s)}em`;
+  renderWord($("o-word"), t, .9, .09);
+  const l = easeInOut(prog(t, 2.0, 3.0));
+  $("o-line").style.width = (l * 760) + "px";
+  const tg = easeOut(prog(t, 2.6, 3.5));
+  $("o-tag").style.cssText = `opacity:${tg};transform:translateY(${(1 - tg) * 24}px)`;
+  const zoom = 1 + t * .012;
+  document.querySelector("#opening .brand").style.transform = `scale(${zoom})`;
+}
+function renderClosing(t, scene) {
+  renderDark(t);
+  const local = t - scene.start, dur = scene.end - scene.start;
+  renderWord($("c-word"), local, .5, .08);
+  const tg = easeOut(prog(local, 1.4, 2.2));
+  $("c-tag").style.cssText = `opacity:${tg};transform:translateY(${(1 - tg) * 24}px)`;
+  $("c-line").style.width = (easeInOut(prog(local, 2.0, 3.0)) * 820) + "px";
+  [...$("c-chips").children].forEach((chip, i) => {
+    const k = easeOut(prog(local, 2.8 + i * .22, 3.5 + i * .22));
+    chip.style.opacity = k; chip.style.transform = `translateY(${(1 - k) * 20}px)`;
+  });
+  const sm = easeOut(prog(local, 4.3, 5.1));
+  $("c-small").style.cssText = `margin-top:34px;opacity:${sm};transform:translateY(${(1 - sm) * 16}px)`;
+  document.querySelector("#closing .brand").style.opacity = 1 - prog(local, dur - 1.1, dur);
+}
+
+function renderWipe(t) {
+  const w1 = document.querySelector("#wipe .w1"), w2 = document.querySelector("#wipe .w2");
+  const b = TL.cuts.find((x) => Math.abs(t - x) < .42);
+  if (b == null) { w1.style.display = w2.style.display = "none"; return; }
+  w1.style.display = w2.style.display = "";
+  const k = easeInOut(prog(t, b - .42, b + .42));          // 0..1 across the cut
+  w2.style.left = lerp(-90, 130, clamp(k * 1.05)) + "%";
+  w1.style.left = lerp(-80, 140, clamp(k * 1.05 - .05)) + "%";
+}
+
+window.render = async (frame) => {
+  const t = frame / TL.FPS;
+  const scene = sceneAt(t);
+  const dark = ["open", "close"].includes(scene.id);
+  show($("bg"), !dark); show($("site"), !dark); show($("dark"), dark);
+  show($("opening"), scene.id === "open");
+  show($("closing"), scene.id === "close");
+  if (scene.id === "open") renderOpening(t);
+  else if (scene.id === "close") renderClosing(t, scene);
+  else renderSite(t, scene);
+  renderWipe(t);
+  const fadeIn = prog(t, 0, .5);
+  document.body.style.filter = fadeIn < 1 ? `brightness(${fadeIn})` : "";
+  await Promise.all(loads.splice(0));
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+};
+</script>
+</body>
+</html>

@@ -1,0 +1,45 @@
+HOW TO POST ON LINKEDIN
+Two separate posts: LinkedIn allows a video or a PDF in a post, not both.
+Use linkedin.com on a computer. The phone app can't add the thumbnail or the captions.
+
+
+POST 1: THE VIDEO (the files in this folder)
+
+1. Click "Start a post" (Commencer un post), then the photo/video icon.
+   Choose MARCHA_LinkedIn_Showcase.mp4 (the 90-second video). Add only this file.
+
+2. On the video preview, click the pencil:
+   - Thumbnail (Miniature): upload MARCHA_LinkedIn_Cover.jpg (cover C, "Shop. Pay. Manage.")
+   - Captions (Sous-titres): upload MARCHA_LinkedIn_Showcase.srt
+   Click Save, then Next. The buttons may be named a little differently.
+
+3. Open MARCHA_LinkedIn_Description.txt, copy all the text (Ctrl+A, then Ctrl+C)
+   and paste it into the post (Ctrl+V).
+
+4. Check that the post is visible to Anyone (Tout le monde), then click Post (Publier).
+
+Before you click Post:
+- Check that the preview shows the cover. You can't change it after posting.
+- If you share the site link in the first comment, apply migration 20261220220000 first.
+  Right now nobody can place an order on the live site.
+
+After posting: add the post to the Featured section of your profile.
+
+
+POST 2: THE CAROUSEL (the Carousel folder), a few days after the video
+
+1. Click "Start a post" (Commencer un post), then the "+" button (More),
+   then the document icon (Ajouter un document).
+2. Choose Carousel\MARCHA_Carrousel.pdf.
+3. LinkedIn asks for a title. Type: MARCHA : le projet et la technique
+   Then click Done (Terminé).
+4. Open Carousel\MARCHA_Carrousel_Texte.txt, copy all the text and paste it into the post.
+5. Check that the post is visible to Anyone (Tout le monde), then click Post (Publier).
+
+
+Don't post Email_WhatsApp\MARCHA_Presentation_avec_video.pdf on LinkedIn. It is the copy with the
+video inside, for sending by email or WhatsApp. LinkedIn would drop the video, and its last slide says
+the video is attached.
+
+To watch the video with its music, double-click it in File Explorer.
+VS Code's built-in player plays videos without sound.

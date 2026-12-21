@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>MARCHA cover · C keynote</title>
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@600;700;800&family=Nunito+Sans:wght@600;700;800&family=Noto+Sans+Arabic:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { width: 1920px; height: 1080px; overflow: hidden; position: relative; color: #fff; font-family: "Nunito Sans", sans-serif;
+    background:
+      radial-gradient(1150px 560px at 50% 104%, rgba(190, 242, 100, .62), transparent 70%),
+      radial-gradient(1000px 640px at 50% 78%, rgba(52, 211, 153, .42), transparent 72%),
+      radial-gradient(700px 500px at 4% 0%, rgba(2, 44, 25, .85), transparent 70%),
+      radial-gradient(700px 500px at 96% 0%, rgba(2, 44, 25, .85), transparent 70%),
+      linear-gradient(180deg, #053a22 0%, #076437 46%, #0b8a4a 100%); }
+  .grain { position: absolute; inset: 0; opacity: .45; mix-blend-mode: soft-light; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.55'/%3E%3C/svg%3E"); }
+
+  .top { position: absolute; left: 0; right: 0; top: 74px; text-align: center; }
+  .brand { font: 800 34px/1 Rubik; letter-spacing: .06em; }
+  .brand b { color: #c5f27a; font-weight: 800; }
+  h1 { margin-top: 26px; font: 800 136px/1 Rubik; letter-spacing: -.045em; text-shadow: 0 10px 40px rgba(2, 40, 22, .35); }
+  h1 i { font-style: normal; color: #ffa53d; }
+  .kicker { margin-top: 22px; font: 800 19px/1 "Nunito Sans"; letter-spacing: .26em; text-transform: uppercase; color: rgba(255, 255, 255, .78); }
+
+  .stage { position: absolute; inset: 0; perspective: 2200px; }
+  .win { position: absolute; top: 450px; width: 780px; border-radius: 20px; overflow: hidden; background: #fff;
+    box-shadow: 0 0 0 1px rgba(255, 255, 255, .35), 0 60px 110px rgba(2, 36, 20, .45); }
+  .win .bar { height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 16px; background: #efece3; }
+  .win .bar i { width: 11px; height: 11px; border-radius: 50%; background: #e2725f; }
+  .win .bar i:nth-child(2) { background: #e8b54d; }
+  .win .bar i:nth-child(3) { background: #62b96f; }
+  .win .shot { position: relative; height: 439px; overflow: hidden; }
+  .left { left: 150px; transform: rotateY(24deg); transform-origin: 100% 50%; }
+  .right { left: 990px; transform: rotateY(-24deg); transform-origin: 0 50%; }
+
+  .phone { position: absolute; left: 808px; top: 468px; width: 304px; height: 640px; border-radius: 52px; background: #0f1c16; padding: 13px;
+    box-shadow: 0 70px 120px rgba(2, 36, 20, .55), inset 0 0 0 2px #33433b, 0 0 0 10px rgba(255, 255, 255, .08); }
+  .phone .screen { position: relative; width: 100%; height: 100%; border-radius: 40px; overflow: hidden; background: #f6f5ef; }
+  .phone .screen::before { content: ""; position: absolute; z-index: 2; left: 50%; top: 12px; width: 92px; height: 26px; margin-left: -46px; border-radius: 20px; background: #0f1c16; }
+
+  .glass { position: absolute; padding: 14px 24px; border-radius: 999px; font: 800 24px/1 "Nunito Sans"; color: #fff;
+    background: rgba(255, 255, 255, .16); border: 1.5px solid rgba(255, 255, 255, .45); backdrop-filter: blur(14px);
+    box-shadow: 0 18px 40px rgba(2, 36, 20, .3); }
+  .ar { font-family: "Noto Sans Arabic", sans-serif; font-weight: 700; }
+  .g1 { left: 236px; top: 404px; }
+  .g2 { left: 50%; top: 404px; transform: translateX(-50%); }
+  .g3 { left: 1452px; top: 404px; }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div class="brand">MARCH<b>A</b></div>
+    <h1>Shop<i>.</i> Pay<i>.</i> Manage<i>.</i></h1>
+    <div class="kicker">Grocery marketplace · Tunisia</div>
+  </div>
+
+  <div class="stage">
+    <div class="win left"><div class="bar"><i></i><i></i><i></i></div>
+      <div class="shot" data-crop="0,0,1920,1080"><img src="../build/cover/store.png" alt="" /></div></div>
+    <div class="win right"><div class="bar"><i></i><i></i><i></i></div>
+      <div class="shot" data-crop="0,0,1920,1080"><img src="../build/cover/finance.png" alt="" /></div></div>
+  </div>
+  <div class="phone"><div class="screen" data-crop="0,40,780,1631"><img src="../build/cover/phone.png" alt="" /></div></div>
+  <div class="glass g1">FR · <span class="ar">العربية</span></div>
+  <div class="glass g2">QR &amp; NFC</div>
+  <div class="glass g3">Back office</div>
+  <div class="grain"></div>
+
+<script>
+  // Show the crop [x, y, w, h] of each screenshot, covering its box.
+  function fit() {
+    for (const box of document.querySelectorAll("[data-crop]")) {
+      const [x, y, w, h] = box.dataset.crop.split(",").map(Number);
+      const img = box.querySelector("img");
+      const bw = box.clientWidth, bh = box.clientHeight, s = Math.max(bw / w, bh / h);
+      Object.assign(img.style, { position: "absolute", maxWidth: "none", width: img.naturalWidth * s + "px", height: img.naturalHeight * s + "px",
+        left: (bw - w * s) / 2 - x * s + "px", top: (bh - h * s) / 2 - y * s + "px" });
+    }
+  }
+  window.addEventListener("load", fit);
+</script>
+</body>
+</html>
