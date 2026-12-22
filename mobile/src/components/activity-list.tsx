@@ -44,7 +44,7 @@ export function ActivityList({ items, empty = "Ton premier achat apparaîtra ici
             style={({ pressed }) => [styles.row, { backgroundColor: pressed ? palette.surfaceAlt : "transparent" }]}
           >
             <View style={[styles.icon, { backgroundColor: line.credit ? palette.accent : palette.surfaceAlt }]}>
-              <Icon size={18} color={palette.hero} />
+              <Icon size={18} color={line.credit ? palette.hero : palette.text} />
             </View>
             <View style={styles.main}>
               <Text style={[styles.title, { color: palette.text }]} numberOfLines={1}>{line.title}</Text>

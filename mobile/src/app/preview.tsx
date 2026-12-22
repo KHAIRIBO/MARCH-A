@@ -1,5 +1,6 @@
 // TEMPORARY visual check (not committed): real screens with sample data. /preview?s=login|register|home|empty|success|caisse
 import { useLocalSearchParams } from "expo-router";
+import { View } from "react-native";
 import { SessionContext } from "@/auth/session";
 import { CaisseScreen } from "@/caisse/caisse-screen";
 import { SuccessAnimation } from "@/components/success-animation";
@@ -44,5 +45,6 @@ export default function Preview() {
     </Screen>
   );
   else screen = <Home />;
-  return <SessionContext.Provider value={session}>{screen}</SessionContext.Provider>;
+  // A phone-sized frame: Edge on Windows will not make a window narrower than about 500 px.
+  return <View style={{ width: 390, height: 844, overflow: "hidden" }}><SessionContext.Provider value={session}>{screen}</SessionContext.Provider></View>;
 }
