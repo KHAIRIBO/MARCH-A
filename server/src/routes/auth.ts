@@ -183,7 +183,15 @@ router.post("/mobile/login", loginLimiter, async (request, response) => {
   response.json({ user, ...mobileTokens(session) });
 });
 
-router.post("/mobile/refresh", loginLimiter, async (request, response) => {
+// Refreshing is routine (every app start, every hour): a wider limit than sign-in, since many phones share one carrier IP.
+const refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+});
+
+router.post("/mobile/refresh", refreshLimiter, async (request, response) => {
   const { refreshToken } = z.object({ refreshToken: z.string().min(10).max(4096) }).parse(request.body);
   const { data, error } = await createSupabaseAuthClient().auth.refreshSession({ refresh_token: refreshToken });
   if (error && (error.status === undefined || error.status === 429 || error.status >= 500)) {
