@@ -1,0 +1,52 @@
+// Reads NFC tags until one carries a MARCHA link. The native calls sit behind TagDriver so the loop is tested in Jest.
+import { parseMarchaLink, type MarchaLink } from "@/lib/links";
+import { firstUri, type RecordLike } from "./ndef";
+
+export type TagDriver = {
+  /** Waits for the next tag (Android reader mode) and returns it; rejects when the tag is lost or the wait is cancelled. */
+  waitForTag(): Promise<{ ndefMessage?: RecordLike[] } | null>;
+  /** Ends the current wait. Safe to call when nothing is waiting. */
+  cancel(): Promise<void>;
+  isEnabled(): Promise<boolean>;
+};
+
+export class NfcOffError extends Error {
+  constructor() { super("NFC is turned off"); this.name = "NfcOffError"; }
+}
+
+export class NfcAbortedError extends Error {
+  constructor() { super("NFC reading stopped"); this.name = "NfcAbortedError"; }
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function readLinkWith(driver: TagDriver, allowedHosts: string[], signal: AbortSignal, retryMs = 400): Promise<MarchaLink> {
+  const aborted = new Promise<never>((_, reject) => {
+    const onAbort = () => {
+      void driver.cancel().catch(() => undefined);
+      reject(new NfcAbortedError());
+    };
+    if (signal.aborted) onAbort();
+    else signal.addEventListener("abort", onAbort, { once: true });
+  });
+  aborted.catch(() => undefined);
+
+  for (;;) {
+    if (signal.aborted) throw new NfcAbortedError();
+    let tag: Awaited<ReturnType<TagDriver["waitForTag"]>>;
+    try {
+      tag = await Promise.race([driver.waitForTag(), aborted]);
+    } catch {
+      if (signal.aborted) throw new NfcAbortedError();
+      if (!(await driver.isEnabled().catch(() => true))) throw new NfcOffError();
+      // Tag moved away mid-read: wait a moment, then listen again.
+      await Promise.race([pause(retryMs), aborted]);
+      continue;
+    } finally {
+      await driver.cancel().catch(() => undefined);
+    }
+    const url = firstUri(tag?.ndefMessage);
+    const link = url ? parseMarchaLink(url, allowedHosts) : null;
+    if (link) return link;
+  }
+}
