@@ -1,0 +1,96 @@
+// Pure helpers for transfers between customers: no database access, so they are unit-tested.
+import { createHash, randomBytes } from "node:crypto";
+import type { KnownError } from "./payments-core.js";
+
+export const maxTransferAmountTnd = 10000;
+
+/** Luhn check digit for a string of digits (the digit to append). */
+export function luhnCheckDigit(payload: string): number {
+  let sum = 0;
+  // From the right, the first payload digit is doubled (it becomes the second once the check digit is appended).
+  for (let index = 0; index < payload.length; index += 1) {
+    let digit = Number(payload[payload.length - 1 - index]);
+    if (index % 2 === 0) {
+      digit *= 2;
+      if (digit > 9) digit -= 9;
+    }
+    sum += digit;
+  }
+  return (10 - (sum % 10)) % 10;
+}
+
+/** Keeps digits only, so "4821 7390 10" and "4821739010" match. Other characters are kept out by isValidAccountNumber. */
+export function normalizeAccountNumber(value: string): string {
+  return value.replace(/\s+/g, "");
+}
+
+/** 10 digits, first one not 0, last one the Luhn check digit. Spaces are allowed. */
+export function isValidAccountNumber(value: string): boolean {
+  const digits = normalizeAccountNumber(value);
+  if (!/^[1-9]\d{9}$/.test(digits)) return false;
+  return luhnCheckDigit(digits.slice(0, 9)) === Number(digits[9]);
+}
+
+/** "4821739010" → "4821 7390 10". */
+export function formatAccountNumber(value: string): string {
+  const digits = normalizeAccountNumber(value);
+  return `${digits.slice(0, 4)} ${digits.slice(4, 8)} ${digits.slice(8)}`.trim();
+}
+
+/** A positive amount in TND with at most 3 decimals and at most 10 000. A comma is accepted as decimal mark. */
+export function parseAmountTnd(value: unknown): number | null {
+  let text: string;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) return null;
+    text = String(value);
+  } else if (typeof value === "string") {
+    text = value.trim().replace(",", ".");
+  } else {
+    return null;
+  }
+  if (!/^\d+(\.\d{1,3})?$/.test(text)) return null;
+  const amount = Number(text);
+  if (amount <= 0 || amount > maxTransferAmountTnd) return null;
+  return amount;
+}
+
+/** What is left of today's limit, never below 0, rounded to the millime. */
+export function remainingToday(limitTnd: number, sentTodayTnd: number): number {
+  return Math.max(0, Math.round((limitTnd - sentTodayTnd) * 1000) / 1000);
+}
+
+/** "Sami B.": first name and last-name initial, never the full name. */
+export function shortName(firstName: string | null | undefined, lastName: string | null | undefined): string {
+  const first = firstName?.trim();
+  const initial = lastName?.trim().charAt(0).toLocaleUpperCase();
+  if (!first) return "Client MARCHA";
+  return initial ? `${first} ${initial}.` : first;
+}
+
+/** Database errors raised by wallet_transfer, as HTTP answers. First match wins. */
+export const transferErrors: KnownError[] = [
+  { code: "TOKEN_INVALID", status: 404, message: "This transfer link is not valid." },
+  { code: "TOKEN_USED", status: 409, message: "This transfer link was already used." },
+  { code: "TOKEN_EXPIRED", status: 409, message: "This transfer link has expired." },
+  { code: "RECIPIENT_NOT_FOUND", status: 404, message: "No account has this number." },
+  { code: "RECIPIENT_INACTIVE", status: 409, message: "This account cannot receive credit." },
+  { code: "CANNOT_SEND_SELF", status: 409, message: "You cannot send credit to yourself." },
+  { code: "AMOUNT_MISMATCH", status: 409, message: "The amount does not match the requested amount." },
+  { code: "INVALID_AMOUNT", status: 400, message: "This amount is not valid." },
+  { code: "TRANSFERS_DISABLED", status: 403, message: "Sending credit is blocked on this account." },
+  { code: "DAILY_LIMIT", status: 409, message: "This send is above your daily limit." },
+  { code: "INSUFFICIENT_BALANCE", status: 409, message: "Your credit is not enough to send this amount." },
+];
+
+export function matchTransferError(message: string): KnownError | undefined {
+  return transferErrors.find((entry) => message.includes(entry.code));
+}
+
+/** 32 random bytes, base64url (43 characters). */
+export function generateTransferToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+export function hashTransferToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}

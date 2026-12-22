@@ -46,7 +46,7 @@ export function periodRange(period: FinancePeriod, now: Date = new Date()): { fr
   return { from, to, days: Math.round((to.getTime() - from.getTime()) / 86400000) };
 }
 
-type KnownError = { code: string; status: number; message: string };
+export type KnownError = { code: string; status: number; message: string };
 
 /** Database errors raised by the payment functions, as HTTP answers. Order matters: first match wins. */
 export const paymentErrors: KnownError[] = [

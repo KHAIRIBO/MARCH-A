@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  formatAccountNumber,
+  generateTransferToken,
+  hashTransferToken,
+  isValidAccountNumber,
+  luhnCheckDigit,
+  matchTransferError,
+  normalizeAccountNumber,
+  parseAmountTnd,
+  remainingToday,
+  shortName,
+} from "./transfers-core.js";
+
+test("Luhn account numbers", () => {
+  assert.equal(luhnCheckDigit("482173901"), 0);
+  assert.equal(isValidAccountNumber("4821 7390 10"), true);
+  assert.equal(isValidAccountNumber("4821739015"), false); // wrong check digit
+  assert.equal(isValidAccountNumber("0821739010"), false); // leading zero
+  assert.equal(isValidAccountNumber("482173901"), false); // 9 digits
+  assert.equal(isValidAccountNumber("4821-7390-1a"), false);
+  assert.equal(normalizeAccountNumber(" 4821 7390 10 "), "4821739010");
+  assert.equal(formatAccountNumber("4821739010"), "4821 7390 10");
+});
+
+test("amounts accept a comma and at most 3 decimals", () => {
+  assert.equal(parseAmountTnd("10,5"), 10.5);
+  assert.equal(parseAmountTnd(" 7.25 "), 7.25);
+  assert.equal(parseAmountTnd(12.345), 12.345);
+  assert.equal(parseAmountTnd(10000), 10000);
+  for (const bad of ["10.5555", "-3", "0", "", "abc", "1e3", 10001, null, undefined, Number.NaN, 0.0001]) {
+    assert.equal(parseAmountTnd(bad), null, `should refuse ${String(bad)}`);
+  }
+});
+
+test("remaining amount for today is never negative", () => {
+  assert.equal(remainingToday(100, 40), 60);
+  assert.equal(remainingToday(50, 80), 0);
+  assert.equal(remainingToday(0, 0), 0);
+  assert.equal(remainingToday(100, 33.333), 66.667);
+});
+
+test("short name shows first name and last-name initial only", () => {
+  assert.equal(shortName("Sami", "Ben Ali"), "Sami B.");
+  assert.equal(shortName("Sami", null), "Sami");
+  assert.equal(shortName(null, null), "Client MARCHA");
+});
+
+test("transfer errors map to HTTP answers", () => {
+  const expected = [
+    ["TOKEN_EXPIRED", 409], ["TOKEN_USED", 409], ["TOKEN_INVALID", 404], ["RECIPIENT_NOT_FOUND", 404],
+    ["CANNOT_SEND_SELF", 409], ["AMOUNT_MISMATCH", 409], ["DAILY_LIMIT", 409], ["TRANSFERS_DISABLED", 403],
+    ["RECIPIENT_INACTIVE", 409], ["INSUFFICIENT_BALANCE", 409], ["INVALID_AMOUNT", 400],
+  ] as const;
+  for (const [code, status] of expected) {
+    const match = matchTransferError(`ERROR: ${code}`);
+    assert.deepEqual([match?.code, match?.status], [code, status]);
+  }
+  assert.equal(matchTransferError("something else"), undefined);
+});
+
+test("transfer tokens are url-safe and hashed consistently", () => {
+  const token = generateTransferToken();
+  assert.match(token, /^[A-Za-z0-9_-]{24,64}$/);
+  assert.notEqual(token, generateTransferToken());
+  assert.equal(hashTransferToken(token), hashTransferToken(token));
+  assert.match(hashTransferToken(token), /^[0-9a-f]{64}$/);
+});
