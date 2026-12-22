@@ -133,6 +133,8 @@
 .cd-wallet-error { font-size: 14px; }
 .cd-wallet-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .cd-wallet-actions .cd-btn { flex: 1 1 140px; }
+/* Payer, the main action, takes the whole first row. */
+.cd-wallet-actions .cd-btn:first-child { flex-basis: 100%; }
 .cd-wallet-activity { display: flex; align-items: center; gap: 8px; font-size: 12px; opacity: .85; margin-top: auto !important; }
 .cd-pulse { width: 8px; height: 8px; flex: none; border-radius: 50%; background: rgba(255, 255, 255, .5); }
 .cd-pulse.is-live { background: #7dffb3; box-shadow: 0 0 0 0 rgba(125, 255, 179, .7); animation: cd-pulse 2s infinite; }

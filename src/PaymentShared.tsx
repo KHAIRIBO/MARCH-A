@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, Camera, CheckCheck, Printer, ReceiptText, X } from "lucide-react";
+import { Bell, Camera, CheckCheck, Nfc, Printer, ReceiptText, X } from "lucide-react";
 import { apiRequest } from "./api";
 import { createBarcodeDetector } from "./barcode";
+import { payPathFromCode, payPathFromNdefRecords, type NdefRecordLike } from "./pay-links";
 
 type Translate = (text: string) => string;
 
@@ -226,23 +227,45 @@ export function NotificationBell({ t, pollMs = 30000 }: { t: Translate; pollMs?:
 // QR scanner: opens the employee's payment page from their QR code
 // ---------------------------------------------------------------------------
 
-const payPathPattern = /^\/payer\/(?:e\/)?[A-Za-z0-9_-]{24,64}$/;
+export { payPathFromCode } from "./pay-links";
 
-/** Only MARCHA payment links on this site are accepted: a scanned code never opens another website. */
-export function payPathFromCode(value: string, origin = window.location.origin): string | null {
-  try {
-    const url = new URL(value.trim(), origin);
-    if (url.origin !== origin || !payPathPattern.test(url.pathname)) return null;
-    return url.pathname;
-  } catch {
-    return null;
-  }
-}
+type NdefReaderLike = {
+  scan: (options?: { signal?: AbortSignal }) => Promise<void>;
+  onreading: ((event: { message: { records: NdefRecordLike[] } }) => void) | null;
+};
+type NdefReaderWindow = Window & { NDEFReader?: new () => NdefReaderLike };
 
-export function QrScanner({ t, onClose }: { t: Translate; onClose: () => void }) {
+const scannerTexts = {
+  delivery: { title: "Scanner le QR code du livreur", help: "Visez le QR code affiché par le livreur." },
+  till: { title: "Payer avec MARCHA", help: "Visez le QR code de la caisse." },
+} as const;
+
+/** Camera (QR) and, on Chrome for Android, NFC: opens the MARCHA payment page of the code read. */
+export function QrScanner({ t, onClose, purpose = "delivery" }: { t: Translate; onClose: () => void; purpose?: keyof typeof scannerTexts }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<"starting" | "scanning" | "unsupported" | "denied">("starting");
   const [message, setMessage] = useState("");
+  const [nfcOn, setNfcOn] = useState(false);
+  const texts = scannerTexts[purpose];
+
+  // NFC (Web NFC, Chrome on Android): the till phone or the sticker carries the same payment link as the QR code.
+  useEffect(() => {
+    const Reader = (window as NdefReaderWindow).NDEFReader;
+    if (!Reader) return;
+    const controller = new AbortController();
+    const reader = new Reader();
+    reader.onreading = (event) => {
+      const path = payPathFromNdefRecords(event.message.records);
+      if (path) {
+        controller.abort();
+        window.location.assign(path);
+      } else {
+        setMessage(t("Ce badge n'est pas un badge de paiement MARCHA."));
+      }
+    };
+    reader.scan({ signal: controller.signal }).then(() => setNfcOn(true)).catch(() => setNfcOn(false));
+    return () => controller.abort();
+  }, [t]);
 
   useEffect(() => {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -291,10 +314,10 @@ export function QrScanner({ t, onClose }: { t: Translate; onClose: () => void })
 
   return (
     <div className="receipt-backdrop" onClick={onClose}>
-      <section className="receipt-card qr-scanner" role="dialog" aria-modal="true" aria-label={t("Scanner le QR code du livreur")} onClick={(event) => event.stopPropagation()}>
+      <section className="receipt-card qr-scanner" role="dialog" aria-modal="true" aria-label={t(texts.title)} onClick={(event) => event.stopPropagation()}>
         <header>
           <Camera size={18} />
-          <strong>{t("Scanner le QR code du livreur")}</strong>
+          <strong>{t(texts.title)}</strong>
           <button type="button" className="receipt-close" onClick={onClose} aria-label={t("Fermer")}><X size={18} /></button>
         </header>
         {(state === "starting" || state === "scanning") && (
@@ -303,7 +326,8 @@ export function QrScanner({ t, onClose }: { t: Translate; onClose: () => void })
             <span className="qr-scanner-frame" aria-hidden="true" />
           </div>
         )}
-        {state === "scanning" && <p className="qr-scanner-help">{t("Visez le QR code affiché par le livreur.")}</p>}
+        {state === "scanning" && <p className="qr-scanner-help">{t(texts.help)}</p>}
+        {nfcOn && <p className="qr-scanner-help"><Nfc size={16} /> {t("Ou approchez le téléphone caisse ou le badge NFC.")}</p>}
         {state === "unsupported" && (
           <p className="qr-scanner-help">{t("Ouvrez l'appareil photo de votre téléphone et visez le QR code du livreur : la page de paiement s'ouvre. Vous pouvez aussi approcher votre téléphone de son badge NFC.")}</p>
         )}

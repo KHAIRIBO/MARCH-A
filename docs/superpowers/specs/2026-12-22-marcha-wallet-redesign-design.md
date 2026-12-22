@@ -68,3 +68,8 @@ Demande du propriétaire : payer « juste avec NFC » : la caisse indique le mon
 
 **Caméra du site**
 - Sans `BarcodeDetector` (Chrome Windows, Firefox) : lecteur ZXing en WebAssembly (paquet `barcode-detector`), servi par le site (pas de CDN), dans la caisse boutique et la page paiement. Mêmes formats.
+
+**Payer depuis le profil du site** (demande du 22/12, approuvée : « Payer (QR + NFC) », push par moi quand c'est prêt)
+- Bouton « Payer » en tête de la carte MARCHA Wallet du profil (aperçu et onglet wallet).
+- Ouvre le scanner « Payer avec MARCHA » : caméra (QR de la caisse) et, sur Chrome Android, lecture NFC (Web NFC) du téléphone caisse ou de l'autocollant ; seuls les liens /payer/… de ce site sont ouverts.
+- Puis la page de paiement caisse existante (montant → Payer avec le crédit). Aucun changement serveur.
