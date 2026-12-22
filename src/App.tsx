@@ -51,11 +51,12 @@ const ShopTerminal = lazy(() => import("./ShopTerminal"));
 const ReceiveLanding = lazy(() => import("./ReceiveLanding").then((module) => ({ default: module.ReceiveLanding })));
 const EmployeePayPage = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeePayPage })));
 const CustomerDashboard = lazy(() => import("./CustomerDashboard"));
+const AppDownloadPage = lazy(() => import("./AppDownload").then((module) => ({ default: module.AppDownloadPage })));
 const PaymentSuccessAnimation = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentSuccessAnimation })));
 const PaymentReceipt = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentReceipt })));
 const lazyFallback = <div className="staff-page"><div className="pay-skeleton"><span /><span /></div></div>;
 
-type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation" | "employee" | "terminal" | "pay" | "payEmployee" | "receive";
+type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation" | "employee" | "terminal" | "pay" | "payEmployee" | "receive" | "app";
 type LanguageContextValue = {
   language: Language;
   t: (text: string) => string;
@@ -138,6 +139,7 @@ function readLocation() {
   if (/^\/recevoir\/[A-Za-z0-9_-]+$/.test(path)) return { view: "receive" as const, productId: null };
   const payMatch = path.match(/^\/payer\/([A-Za-z0-9_-]+)$/);
   if (payMatch) return { view: "pay" as const, productId: payMatch[1] };
+  if (path === "/application") return { view: "app" as const, productId: null };
   if (path === "/" || path === "/accueil") return { view: "home" as const, productId: null };
   if (path === "/marche") return { view: "catalog" as const, productId: null };
   if (path === "/promotions") return { view: "promotions" as const, productId: null };
@@ -758,6 +760,8 @@ function App() {
           />
         ) : view === "account" ? (
           <AccountPage showCatalog={() => showCatalog()} />
+        ) : view === "app" ? (
+          <Suspense fallback={lazyFallback}><AppDownloadPage t={t} dir={language === "ar" ? "rtl" : "ltr"} /></Suspense>
         ) : (
           <CatalogPage
             categories={categories}
@@ -800,7 +804,7 @@ function App() {
         </section>}
       </main>
 
-      <Footer showCatalog={showCatalog} showPromotions={showPromotions} goHome={goHome} />
+      <Footer showCatalog={showCatalog} showPromotions={showPromotions} goHome={goHome} showApp={() => navigate("app", "/application")} />
       <StorePlayer t={t} />
       {view !== "account" && <ChristmasSnow />}
     </div>
@@ -2151,7 +2155,7 @@ function CartPage({
   );
 }
 
-function Footer({ showCatalog, showPromotions, goHome }: { showCatalog: (category?: string) => void; showPromotions: () => void; goHome: () => void }) {
+function Footer({ showCatalog, showPromotions, goHome, showApp }: { showCatalog: (category?: string) => void; showPromotions: () => void; goHome: () => void; showApp: () => void }) {
   const { t } = useLanguage();
   const goToSection = (id: string) => {
     goHome();
@@ -2163,7 +2167,7 @@ function Footer({ showCatalog, showPromotions, goHome }: { showCatalog: (categor
       <div className="footer-main">
         <div className="footer-brand-column"><Logo inverse onClick={goHome} /><p>{t("Tous vos produits. Un seul marché.")}</p><span className="footer-location"><MapPin size={14} /> {t("Un projet pour le Grand Tunis")}</span></div>
         <div className="footer-column"><span className="footer-heading">{t("Explorer")}</span><button onClick={() => showCatalog()}>{t("Tout le marché")}</button><button onClick={showPromotions}>{t("Promotions")}</button><button onClick={() => showCatalog("Fruits & légumes")}>{t("Fruits & légumes")}</button><button onClick={() => showCatalog("Artisanat local")}>{t("Produits locaux")}</button><button onClick={() => showCatalog("Épicerie")}>{t("Épicerie")}</button></div>
-        <div className="footer-column"><span className="footer-heading">MARCHA</span><button onClick={() => goToSection("engagements")}>{t("Comment ça marche")}</button><button onClick={() => goToSection("producteurs")}>{t("Producteurs")}</button><button onClick={() => goToSection("professionnels")}>{t("Espace professionnel")}</button><button onClick={() => goToSection("newsletter")}>{t("Suivre le lancement")}</button></div>
+        <div className="footer-column"><span className="footer-heading">MARCHA</span><button onClick={() => goToSection("engagements")}>{t("Comment ça marche")}</button><button onClick={() => goToSection("producteurs")}>{t("Producteurs")}</button><button onClick={() => goToSection("professionnels")}>{t("Espace professionnel")}</button><button onClick={() => goToSection("newsletter")}>{t("Suivre le lancement")}</button><button onClick={showApp}>{t("Application Android")}</button></div>
         <div className="footer-contact"><span className="footer-heading">{t("Informations")}</span><p>{t("Projet en préparation pour le Grand Tunis. Les ventes, la livraison et le support ne sont pas encore activés.")}</p><button className="footer-email" onClick={() => showCatalog()}>{t("Découvrir le catalogue")} <ArrowUpRight size={15} /></button></div>
       </div>
       <div className="footer-bottom"><span>© {new Date().getFullYear()} MARCHA — {t("Concept de marketplace alimentaire.")}</span><span>{t("Une identité pensée pour le marché d'aujourd'hui.")}</span><a href="#home">{t("Retour en haut")} <ArrowUpRight size={13} /></a></div>

@@ -1492,3 +1492,31 @@ h1, h2, h3, p { margin-top: 0; }
 .receive-landing h1 { font-size: 22px; margin: 0; }
 .receive-landing p { margin: 0; color: #5B6B62; line-height: 1.5; }
 .receive-landing .pay-button { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+
+/* MARCHA Wallet app download: profile card and /application page */
+.app-dl { --app-dl-green: #087f42; --app-dl-green-dark: #064b2d; --app-dl-tint: #e8f4ec; --app-dl-text: #202b35; --app-dl-muted: #6b7178; --app-dl-border: #eae8df;
+  display: grid; gap: 14px; padding: 22px; border-radius: 22px; background: #fff; border: 1px solid var(--app-dl-border); color: var(--app-dl-text);
+  box-shadow: 0 1px 2px rgba(32, 43, 53, .04), 0 10px 30px -18px rgba(32, 43, 53, .18); min-width: 0; }
+.app-dl-head { display: flex; align-items: center; gap: 12px; }
+.app-dl-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: var(--app-dl-tint); color: var(--app-dl-green); flex: none; }
+.app-dl-heading { display: grid; gap: 2px; min-width: 0; }
+.app-dl-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.app-dl-version { font-size: 13px; color: var(--app-dl-muted); }
+.app-dl-pitch, .app-dl-note { margin: 0; font-size: 14px; line-height: 1.5; color: var(--app-dl-muted); }
+.app-dl-note { color: var(--app-dl-text); font-weight: 600; }
+.app-dl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.app-dl-button { display: inline-flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 20px; border-radius: 999px; background: var(--app-dl-green); color: #fff; font-weight: 700; text-decoration: none; transition: background .15s ease, transform .15s ease; }
+.app-dl-button:hover { background: var(--app-dl-green-dark); transform: translateY(-1px); }
+.app-dl-button:focus-visible, .app-dl-legacy:focus-visible, .app-dl-steps summary:focus-visible { outline: 3px solid rgba(8, 127, 66, .35); outline-offset: 2px; }
+.app-dl-size { font-weight: 500; opacity: .85; }
+.app-dl-legacy { font-size: 13px; color: var(--app-dl-green); font-weight: 600; }
+.app-dl-steps { border-top: 1px solid var(--app-dl-border); padding-top: 12px; font-size: 14px; }
+.app-dl-steps summary { cursor: pointer; font-weight: 700; color: var(--app-dl-text); }
+.app-dl-steps ol { margin: 10px 0 8px; padding-inline-start: 20px; display: grid; gap: 6px; line-height: 1.5; }
+.app-dl-steps p { margin: 0; color: var(--app-dl-muted); font-size: 13px; }
+.app-dl-page { max-width: 640px; margin: 0 auto; padding: 48px 20px 72px; }
+.app-dl-page .app-dl { padding: 32px; gap: 18px; }
+.app-dl-page .app-dl-icon { width: 60px; height: 60px; border-radius: 18px; }
+.app-dl-page .app-dl-title { font-size: 28px; }
+.app-dl-page .app-dl-pitch { font-size: 16px; }
+@media (prefers-reduced-motion: reduce) { .app-dl-button { transition: none; } .app-dl-button:hover { transform: none; } }

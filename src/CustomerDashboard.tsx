@@ -5,6 +5,7 @@ import {
   RotateCcw, ScanLine, Settings, ShieldCheck, ShoppingBag, Ticket, Trash2, UserRound, Wallet,
 } from "lucide-react";
 import { ApiError, apiRequest } from "./api";
+import { AppDownloadCard } from "./AppDownload";
 import { QrScanner, ReceiptModal } from "./PaymentShared";
 import "./customer-dashboard.css";
 
@@ -232,6 +233,7 @@ export default function CustomerDashboard({ t, language, user, onUserChange, onL
                   <Stat label={t("En cours")} value={ordersLoading ? "…" : String(orders.filter((order) => !["delivered", "cancelled"].includes(order.status)).length)} />
                   <Stat label={t("Livrées")} value={ordersLoading ? "…" : String(orders.filter((order) => order.status === "delivered").length)} />
                 </div>
+                <AppDownloadCard t={t} />
                 <Card title={t("Activité récente")} action={transactions.length > 0 ? { label: t("Tout voir"), onClick: () => setTab("wallet") } : undefined}>
                   <TransactionList t={t} money={money} date={date} loading={walletLoading} items={transactions.slice(0, 4)} />
                 </Card>

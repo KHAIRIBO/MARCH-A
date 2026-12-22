@@ -1,4 +1,5 @@
 // How an employee programs their NFC pay badge from the /employe page.
+import { isAppleMobile } from "./app-download.ts";
 
 export type NfcBadgeMode = "write" | "ios" | "manual";
 
@@ -9,7 +10,6 @@ export type NfcBadgeMode = "write" | "ios" | "manual";
  */
 export function nfcBadgeMode({ hasWebNfc, userAgent, maxTouchPoints }: { hasWebNfc: boolean; userAgent: string; maxTouchPoints: number }): NfcBadgeMode {
   if (hasWebNfc) return "write";
-  // iPadOS in desktop mode says "Macintosh" but has a touch screen.
-  if (/iPhone|iPad|iPod/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)) return "ios";
+  if (isAppleMobile(userAgent, maxTouchPoints)) return "ios";
   return "manual";
 }

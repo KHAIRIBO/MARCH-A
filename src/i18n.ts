@@ -668,6 +668,18 @@ const tunisianArabic: Record<string, string> = {
   "Total": "المجموع",
   "Découvrir MARCHA": "اكتشف MARCHA",
   "Volume de l'ambiance musicale": "صوت الموسيقى",
+  "MARCHA Wallet pour Android": "MARCHA Wallet للأندرويد",
+  "Version": "النسخة",
+  "Payez avec NFC ou QR depuis votre téléphone, avec le même compte que sur le site.": "خلّص بـ NFC ولا QR من تليفونك، بنفس الحساب متاع السيت.",
+  "Disponible sur Android uniquement.": "موجود كان على Android.",
+  "Télécharger l'APK": "نزّل الـ APK",
+  "Ancien téléphone ? Version 32 bits": "تليفون قديم؟ نسخة 32 bits",
+  "Comment installer (3 étapes)": "كيفاش تنصّب (3 مراحل)",
+  "Ouvrez le fichier téléchargé, depuis les notifications ou le dossier Téléchargements.": "حلّ الفيشي إلي نزّلتو، من الـ notifications ولا من دوسي Téléchargements.",
+  "Si Android le demande, autorisez votre navigateur à installer des applications.": "كان Android يطلب، اسمح للـ navigateur متاعك باش ينصّب تطبيقات.",
+  "Appuyez sur Installer, puis connectez-vous avec votre compte MARCHA.": "اضغط على Installer، ومبعد ادخل بالحساب متاعك في MARCHA.",
+  "Les nouvelles versions s'installent ensuite depuis l'application.": "النسخ الجديدة تتنصّب مبعد من التطبيق.",
+  "Application Android": "تطبيق Android",
 };
 
 export function translate(text: string, language: Language): string {
