@@ -94,3 +94,18 @@ export function generateTransferToken(): string {
 export function hashTransferToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
+
+type OriginConfig = { CLIENT_ORIGIN: string; VERCEL_PROJECT_PRODUCTION_URL?: string; isProduction: boolean };
+
+/** The public site address used in NFC / QR links: CLIENT_ORIGIN, unless it is still localhost in production. */
+export function publicOrigin(config: OriginConfig): string {
+  const isLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(config.CLIENT_ORIGIN);
+  if (config.isProduction && isLocal && config.VERCEL_PROJECT_PRODUCTION_URL) {
+    return `https://${config.VERCEL_PROJECT_PRODUCTION_URL.replace(/^https?:\/\//, "").replace(/\/$/, "")}`;
+  }
+  return config.CLIENT_ORIGIN.replace(/\/$/, "");
+}
+
+export function publicReceiveUrl(origin: string, token: string): string {
+  return `${origin.replace(/\/$/, "")}/recevoir/${token}`;
+}

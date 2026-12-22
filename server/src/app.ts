@@ -16,6 +16,7 @@ import notificationsRouter from "./routes/notifications.js";
 import payRouter from "./routes/pay.js";
 import { adminPromotionsRouter, publicPromotionsRouter } from "./routes/promotions.js";
 import supplierRouter from "./routes/suppliers.js";
+import transfersRouter from "./routes/transfers.js";
 
 const app = express();
 const vercelOrigins = [config.VERCEL_PROJECT_PRODUCTION_URL, config.VERCEL_URL]
@@ -63,6 +64,7 @@ app.use("/uploads", express.static(config.uploadDirectory, {
 
 app.use("/api/auth", authRouter);
 app.use("/api/notifications", notificationsRouter);
+app.use("/api/transfers", transfersRouter);
 app.use("/api", catalogRouter);
 app.use("/api/suppliers", supplierRouter);
 app.use("/api/customer", customerRouter);

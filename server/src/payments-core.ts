@@ -70,7 +70,8 @@ export function matchPaymentError(message: string): KnownError | undefined {
 }
 
 /** Failures that point to guessing or misuse, rather than a normal mistake. */
-export const suspiciousFailureCodes = new Set(["CODE_INVALID", "CODE_ALREADY_USED", "CODE_DISABLED", "CANNOT_PAY_SELF", "AMOUNT_MISMATCH", "PAY_POINT_NOT_FOUND"]);
+export const suspiciousFailureCodes = new Set(["CODE_INVALID", "CODE_ALREADY_USED", "CODE_DISABLED", "CANNOT_PAY_SELF", "AMOUNT_MISMATCH", "PAY_POINT_NOT_FOUND",
+  "TOKEN_INVALID", "TOKEN_USED", "RECIPIENT_NOT_FOUND", "CANNOT_SEND_SELF"]);
 
 /** True once an account reaches the failure threshold inside the time window. */
 export function isSuspicious(recentFailures: number, threshold = 5): boolean {

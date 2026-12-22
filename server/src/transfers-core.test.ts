@@ -7,6 +7,8 @@ import {
   isValidAccountNumber,
   luhnCheckDigit,
   matchTransferError,
+  publicOrigin,
+  publicReceiveUrl,
   normalizeAccountNumber,
   parseAmountTnd,
   remainingToday,
@@ -66,4 +68,12 @@ test("transfer tokens are url-safe and hashed consistently", () => {
   assert.notEqual(token, generateTransferToken());
   assert.equal(hashTransferToken(token), hashTransferToken(token));
   assert.match(hashTransferToken(token), /^[0-9a-f]{64}$/);
+});
+
+test("receive links use the public site origin", () => {
+  assert.equal(publicReceiveUrl("https://marcha.tn", "abc"), "https://marcha.tn/recevoir/abc");
+  assert.equal(publicReceiveUrl("https://marcha.tn/", "abc"), "https://marcha.tn/recevoir/abc");
+  assert.equal(publicOrigin({ CLIENT_ORIGIN: "http://localhost:5173", VERCEL_PROJECT_PRODUCTION_URL: "marcha.vercel.app", isProduction: true }), "https://marcha.vercel.app");
+  assert.equal(publicOrigin({ CLIENT_ORIGIN: "http://localhost:5173", VERCEL_PROJECT_PRODUCTION_URL: "marcha.vercel.app", isProduction: false }), "http://localhost:5173");
+  assert.equal(publicOrigin({ CLIENT_ORIGIN: "https://marcha.tn", isProduction: true }), "https://marcha.tn");
 });

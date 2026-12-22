@@ -49,13 +49,19 @@ const failureWindowMs = 15 * 60 * 1000;
  * Logs a failed payment or recharge attempt. After repeated failures in 15 minutes,
  * admins get a "suspicious activity" alert (at most one per account per window).
  */
-export async function logFailure(request: Request, kind: "payment" | "recharge", code: string, details: Record<string, unknown> = {}): Promise<void> {
+const failureLabels = {
+  payment: { action: "payment_failed", label: "Paiement refusé" },
+  recharge: { action: "recharge_failed", label: "Recharge refusée" },
+  transfer: { action: "transfer_failed", label: "Envoi de crédit refusé" },
+} as const;
+
+export async function logFailure(request: Request, kind: keyof typeof failureLabels, code: string, details: Record<string, unknown> = {}): Promise<void> {
   if (!request.userId) return;
   await logActivity(request, {
-    action: kind === "payment" ? "payment_failed" : "recharge_failed",
+    action: failureLabels[kind].action,
     entityType: "user",
     entityId: request.userId,
-    summary: `${kind === "payment" ? "Paiement refusé" : "Recharge refusée"} : ${code}`,
+    summary: `${failureLabels[kind].label} : ${code}`,
     details: { code, ...details },
   });
   if (!suspiciousFailureCodes.has(code) && code !== "INSUFFICIENT_BALANCE") return;
@@ -63,7 +69,7 @@ export async function logFailure(request: Request, kind: "payment" | "recharge",
   const since = new Date(Date.now() - failureWindowMs).toISOString();
   const [{ count: failures }, { count: alreadyFlagged }] = await Promise.all([
     supabase.from("ActivityLog").select("id", { count: "exact", head: true })
-      .eq("actorUserId", request.userId).in("action", ["payment_failed", "recharge_failed"]).gte("createdAt", since),
+      .eq("actorUserId", request.userId).in("action", ["payment_failed", "recharge_failed", "transfer_failed"]).gte("createdAt", since),
     supabase.from("ActivityLog").select("id", { count: "exact", head: true })
       .eq("action", "suspicious_activity").eq("entityId", request.userId).gte("createdAt", since),
   ]);
