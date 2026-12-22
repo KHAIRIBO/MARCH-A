@@ -22,7 +22,7 @@ type Session = {
   retry(): void;
 };
 
-export const SessionContext = createContext<Session | null>(null);
+const SessionContext = createContext<Session | null>(null);
 
 /** Calls the API without a session (sign-in, refresh). */
 /** The access token (memory only) and the refresh in progress. One session per app, so module scope is enough. */
