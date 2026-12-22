@@ -2,16 +2,17 @@
   "expo": {
     "name": "MARCHA Wallet",
     "slug": "marcha-wallet",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "marcha",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "tn.marcha.wallet",
-      "versionCode": 2,
+      "versionCode": 3,
       "permissions": [
-        "NFC"
+        "NFC",
+        "REQUEST_INSTALL_PACKAGES"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#FEF4DC",

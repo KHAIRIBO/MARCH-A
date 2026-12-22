@@ -16,6 +16,7 @@ import { ErrorText } from "@/components/ui";
 import { useWallet } from "@/hooks/use-wallet";
 import { formatTnd } from "@/lib/money";
 import { radius, spacing, usePalette } from "@/theme";
+import { UpdateBanner } from "@/updates/update-banner";
 
 const hideKey = "marcha.hideBalance";
 
@@ -94,6 +95,10 @@ export default function Home() {
             );
           })}
         </View>
+
+        <Animated.View entering={FadeInDown.delay(400).duration(400)}>
+          <UpdateBanner />
+        </Animated.View>
 
         {isCashier(user?.roles ?? []) && (
           <Animated.View entering={FadeInDown.delay(420).duration(400)}>
