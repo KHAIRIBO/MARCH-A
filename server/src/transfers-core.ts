@@ -121,3 +121,9 @@ export function transferDescription(type: string, counterpartName: string | null
   const who = `${type === "transfer_out" ? "à" : "de"} ${counterpartName}`;
   return note ? `${who} · ${note}` : who;
 }
+
+/** An admin-chosen daily send limit: 0 (sends blocked) to 10 000 TND, at most 3 decimals. */
+export function parseDailyLimitTnd(value: unknown): number | null {
+  if (value === 0 || (typeof value === "string" && /^\s*0+([.,]0{1,3})?\s*$/.test(value))) return 0;
+  return parseAmountTnd(value);
+}

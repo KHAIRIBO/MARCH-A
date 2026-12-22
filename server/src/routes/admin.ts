@@ -19,6 +19,7 @@ import { decryptRechargeCode, encryptRechargeCode, generateRechargeCode, hashRec
 import { notify, notifyAdmins } from "../notifications.js";
 import { matchPaymentError, periodRange, tunisDate, type FinancePeriod } from "../payments-core.js";
 import { paymentRequestReceipt } from "../receipts.js";
+import { parseDailyLimitTnd } from "../transfers-core.js";
 
 const router = Router();
 const imageBucket = "marcheo-assets";
@@ -1896,12 +1897,21 @@ router.get("/customers", async (request, response) => {
     response.json({ customers: [] });
     return;
   }
-  const { data: users, error } = await supabase.from("User")
-    .select("id,email,firstName,lastName,phone,isActive,createdAt,walletBalanceTnd")
+  // Before migration 20261222120000 there is no account number or transfer limit.
+  const loadCustomers = (columns: string) => supabase.from("User").select(columns)
     .in("id", customerIds).order("createdAt", { ascending: false }).limit(100);
-  throwDatabaseError(error, "Could not load customers");
-  const matchingUsers = (users ?? []).filter((user) => !search ||
-    [user.email, user.firstName, user.lastName].some((value) => value?.toLocaleLowerCase().includes(search.toLocaleLowerCase())),
+  const baseColumns = "id,email,firstName,lastName,phone,isActive,createdAt,walletBalanceTnd";
+  let customerResult = await loadCustomers(`${baseColumns},accountNumber,transferDailyLimitTnd`);
+  if (customerResult.error && /accountNumber|transferDailyLimitTnd/.test(customerResult.error.message)) customerResult = await loadCustomers(baseColumns);
+  throwDatabaseError(customerResult.error, "Could not load customers");
+  const users = (customerResult.data ?? []) as unknown as {
+    id: string; email: string; firstName: string | null; lastName: string | null; phone: string | null; isActive: boolean;
+    createdAt: string; walletBalanceTnd: number; accountNumber?: string; transferDailyLimitTnd?: number;
+  }[];
+  const searchDigits = search?.replace(/\s+/g, "") ?? "";
+  const matchingUsers = users.filter((user) => !search ||
+    [user.email, user.firstName, user.lastName].some((value) => value?.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+    || (/^\d{3,10}$/.test(searchDigits) && Boolean(user.accountNumber?.includes(searchDigits))),
   );
   const ids = matchingUsers.map((user) => user.id);
   const { data: orders, error: countError } = ids.length
@@ -1912,19 +1922,49 @@ router.get("/customers", async (request, response) => {
   for (const order of orders ?? []) orderCounts.set(order.userId, (orderCounts.get(order.userId) ?? 0) + 1);
   response.json({
     customers: matchingUsers.map((user) => ({
-      ...user, walletBalanceTnd: Number(user.walletBalanceTnd ?? 0), isEmployee: employeeIds.has(user.id), _count: { orders: orderCounts.get(user.id) ?? 0 },
+      ...user, walletBalanceTnd: Number(user.walletBalanceTnd ?? 0),
+      transferDailyLimitTnd: user.transferDailyLimitTnd === undefined ? null : Number(user.transferDailyLimitTnd),
+      isEmployee: employeeIds.has(user.id), _count: { orders: orderCounts.get(user.id) ?? 0 },
     })),
   });
 });
 
 router.patch("/customers/:id", async (request, response) => {
   const id = z.string().min(1).max(100).parse(request.params.id);
-  const { isActive } = z.object({ isActive: z.boolean() }).parse(request.body);
-  const { data: customer, error } = await supabase.from("User").update({
-    isActive, updatedAt: new Date().toISOString(),
-  }).eq("id", id).select("id,email,isActive").maybeSingle();
+  const body = z.object({
+    isActive: z.boolean().optional(),
+    transferDailyLimitTnd: z.union([z.number(), z.string()]).optional(),
+  }).refine((value) => value.isActive !== undefined || value.transferDailyLimitTnd !== undefined, "Nothing to update.")
+    .parse(request.body);
+  const changes: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+  if (body.isActive !== undefined) changes.isActive = body.isActive;
+
+  let previousLimit: number | null = null;
+  if (body.transferDailyLimitTnd !== undefined) {
+    const limit = parseDailyLimitTnd(body.transferDailyLimitTnd);
+    if (limit === null) throw new HttpError(400, "INVALID_TRANSFER_LIMIT", "The daily limit must be between 0 and 10 000 TND.");
+    changes.transferDailyLimitTnd = limit;
+    const { data: before, error: beforeError } = await supabase.from("User").select("transferDailyLimitTnd").eq("id", id).maybeSingle();
+    if (beforeError && /transferDailyLimitTnd/.test(beforeError.message)) {
+      throw new HttpError(503, "TRANSFER_MIGRATION_REQUIRED", "Apply the latest Supabase migration to enable transfers.");
+    }
+    throwDatabaseError(beforeError, "Could not load customer");
+    previousLimit = before ? Number(before.transferDailyLimitTnd) : null;
+  }
+
+  const { data: customer, error } = await supabase.from("User").update(changes)
+    .eq("id", id).select(body.transferDailyLimitTnd !== undefined ? "id,email,isActive,transferDailyLimitTnd" : "id,email,isActive").maybeSingle();
   throwDatabaseError(error, "Could not update customer");
   if (!customer) throw new HttpError(404, "CUSTOMER_NOT_FOUND", "This customer does not exist.");
+  if (changes.transferDailyLimitTnd !== undefined && previousLimit !== changes.transferDailyLimitTnd) {
+    await logActivity(request, {
+      action: "transfer_limit_changed",
+      entityType: "user",
+      entityId: id,
+      summary: `Plafond d'envoi par jour : ${(previousLimit ?? 0).toFixed(3)} → ${Number(changes.transferDailyLimitTnd).toFixed(3)} TND`,
+      details: { fromTnd: previousLimit, toTnd: changes.transferDailyLimitTnd },
+    });
+  }
   response.json({ customer });
 });
 

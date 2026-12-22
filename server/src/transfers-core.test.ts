@@ -13,6 +13,7 @@ import {
   publicReceiveUrl,
   normalizeAccountNumber,
   parseAmountTnd,
+  parseDailyLimitTnd,
   remainingToday,
   shortName,
 } from "./transfers-core.js";
@@ -87,4 +88,13 @@ test("transfer history shows the other person", () => {
   assert.equal(transferDescription("transfer_out", "Sami B.", "Merci"), "à Sami B. · Merci");
   assert.equal(transferDescription("transfer_in", "Karim T.", null), "de Karim T.");
   assert.equal(transferDescription("transfer_in", null, null), null);
+});
+
+test("admin daily limit accepts 0 to 10 000 with at most 3 decimals", () => {
+  assert.equal(parseDailyLimitTnd(0), 0);
+  assert.equal(parseDailyLimitTnd("0"), 0);
+  assert.equal(parseDailyLimitTnd(100), 100);
+  assert.equal(parseDailyLimitTnd("250,5"), 250.5);
+  assert.equal(parseDailyLimitTnd(10000), 10000);
+  for (const bad of [-1, 10000.001, "1.2345", "", null, "abc"]) assert.equal(parseDailyLimitTnd(bad), null, `should refuse ${String(bad)}`);
 });
