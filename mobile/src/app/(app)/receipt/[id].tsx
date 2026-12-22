@@ -1,6 +1,7 @@
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { ApiError } from "@/api/client";
 import type { Receipt } from "@/api/types";
 import { useSession } from "@/auth/session";

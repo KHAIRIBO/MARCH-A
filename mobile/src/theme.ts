@@ -12,6 +12,8 @@ export const brand = {
   pale: "#E6EEE7",
   white: "#FFFFFF",
   danger: "#B3261E",
+  orange: "#F3741A",
+  logoCream: "#FEF4DC",
 };
 
 export type Palette = {
@@ -29,6 +31,10 @@ export type Palette = {
   debit: string;
   hero: string;
   onHero: string;
+  /** The logo's orange: accents, never body text. */
+  warm: string;
+  /** The logo's own cream: the logo always sits on it, in light and dark mode. */
+  logoSurface: string;
 };
 
 export const palettes: Record<"light" | "dark", Palette> = {
@@ -47,6 +53,8 @@ export const palettes: Record<"light" | "dark", Palette> = {
     debit: brand.ink,
     hero: brand.forest,
     onHero: brand.cream,
+    warm: brand.orange,
+    logoSurface: brand.logoCream,
   },
   dark: {
     background: "#0C1A13",
@@ -63,6 +71,8 @@ export const palettes: Record<"light" | "dark", Palette> = {
     debit: "#EEF3EF",
     hero: "#174A33",
     onHero: brand.cream,
+    warm: "#F7934C",
+    logoSurface: brand.logoCream,
   },
 };
 

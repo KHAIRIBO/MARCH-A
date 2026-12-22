@@ -1,6 +1,7 @@
 import { SmartphoneNfc } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { spacing, usePalette } from "@/theme";
 
 /** Phone icon with rings that pulse outward: "hold the phones together". */

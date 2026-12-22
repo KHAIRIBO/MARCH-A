@@ -1,7 +1,8 @@
 import * as Haptics from "expo-haptics";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { ApiError } from "@/api/client";
 import type { WalletResponse } from "@/api/types";
 import { confirmWithDevice } from "@/auth/lock";

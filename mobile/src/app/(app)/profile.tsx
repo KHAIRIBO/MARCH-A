@@ -1,7 +1,8 @@
 import * as Clipboard from "expo-clipboard";
 import { Copy, Share2 } from "lucide-react-native";
 import { useCallback, useState } from "react";
-import { Share, StyleSheet, Text, View } from "react-native";
+import { Share, StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { useFocusEffect } from "expo-router";
 import type { TransferMe } from "@/api/types";
 import { useSession } from "@/auth/session";

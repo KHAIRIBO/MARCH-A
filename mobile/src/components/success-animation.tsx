@@ -1,6 +1,7 @@
 import { Check } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, Animated, StyleSheet, Text, View } from "react-native";
+import { AccessibilityInfo, Animated, StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { spacing, usePalette } from "@/theme";
 
 /** Green check that springs in, with the amount and a short line under it. */

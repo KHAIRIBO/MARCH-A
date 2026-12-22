@@ -1,6 +1,7 @@
 import { Link, Redirect } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { ApiError } from "@/api/client";
 import { useSession } from "@/auth/session";
 import { Body, Button, ErrorText, Field, Screen } from "@/components/ui";

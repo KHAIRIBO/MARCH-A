@@ -1,7 +1,8 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useIsFocused } from "expo-router";
 import { useRef, useState } from "react";
-import { ActivityIndicator, Linking, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { Body, Button } from "@/components/ui";
 import { linkHosts } from "@/config";
 import { parseMarchaLink, type MarchaLink } from "@/lib/links";

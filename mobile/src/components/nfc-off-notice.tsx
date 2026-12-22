@@ -1,5 +1,6 @@
 import { WifiOff } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { Button } from "@/components/ui";
 import { openNfcSettings, type NfcAvailability } from "@/nfc/nfc";
 import { radius, spacing, usePalette } from "@/theme";

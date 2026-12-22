@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import { spacing, usePalette } from "@/theme";
 
 export function Header({ title }: { title: string }) {

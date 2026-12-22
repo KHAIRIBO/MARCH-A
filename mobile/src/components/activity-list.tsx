@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { ArrowDownLeft, ArrowUpRight, Gift, ReceiptText, RotateCcw, ShoppingBag, Store, Ticket, type LucideIcon } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, View } from "react-native";
+import { Text } from "@/components/text";
 import type { WalletTransaction } from "@/api/types";
 import { describeTransaction } from "@/lib/activity";
 import { formatDateTime } from "@/lib/dates";
