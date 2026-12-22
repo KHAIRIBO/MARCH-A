@@ -50,7 +50,8 @@
         {
           "nfcPermission": "MARCHA Wallet utilise le NFC pour payer et envoyer du crédit."
         }
-      ]
+      ],
+      "./plugins/release-signing"
     ],
     "experiments": {
       "typedRoutes": true,

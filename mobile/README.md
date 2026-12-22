@@ -50,10 +50,30 @@ Un émulateur Android n'a pas de NFC : il ne sert qu'à vérifier les écrans. L
 
 ## Version de production (APK)
 
-1. Choisir comment signer l'APK. Soit EAS Build (compte Expo, clé gérée par Expo) : `eas build -p android --profile preview`. Soit une clé locale (`keytool`) gardée hors du dépôt, puis `npx expo prebuild -p android` et `cd android && ./gradlew assembleRelease`. **Gardez la clé et ses mots de passe en lieu sûr : sans elle, aucune mise à jour de l'app n'est possible.**
-2. Relever l'empreinte SHA-256 de la clé (`keytool -list -v -keystore …`, ou `eas credentials`).
-3. Remplir `public/.well-known/assetlinks.json` (package `tn.marcha.wallet` + empreinte) et ajouter dans `app.json` les intent filters `autoVerify` pour `https://<domaine>/payer/e/*` et `https://<domaine>/recevoir/*`. Ainsi, un badge touché avec l'app fermée ouvre l'app plutôt que le site.
-4. Copier l'APK dans `public/app/marcha-wallet.apk` (le lien de téléchargement de la page `/recevoir`). Au-delà d'environ 50 Mo, hébergez-le ailleurs et changez ce lien.
+La signature passe par le plugin `plugins/release-signing.js` : il lit la clé dans quatre propriétés Gradle (`MARCHA_STORE_FILE`, `MARCHA_STORE_PASSWORD`, `MARCHA_KEY_ALIAS`, `MARCHA_KEY_PASSWORD`). Ni la clé ni ses mots de passe n'entrent dans le dépôt. Sans ces propriétés, l'APK est signé avec la clé de debug : bon pour un essai, pas pour distribuer.
+
+1. Une seule fois, créer la clé hors du dépôt : `keytool -genkeypair -v -storetype PKCS12 -keystore marcha-wallet-release.p12 -alias marcha-wallet -keyalg RSA -keysize 3072 -validity 10000`. **Gardez la clé et ses mots de passe en lieu sûr, en deux copies : sans elle, aucune mise à jour de l'app n'est possible (il faudrait désinstaller puis réinstaller).**
+2. Sous Windows, le chemin du dépôt est trop long pour la compilation C++ (limite de 260 caractères). Copier `mobile/` dans un dossier court, par exemple `robocopy mobile C:\mw /E /XD node_modules android .expo build`, puis `npm ci` dans `C:\mw`.
+3. Dans ce dossier, écrire `.env` avec `EXPO_PUBLIC_API_URL=https://<domaine>`, puis lancer `npx expo prebuild -p android`.
+4. Compiler (Git Bash) :
+
+   ```bash
+   cd android
+   export ORG_GRADLE_PROJECT_MARCHA_STORE_FILE=C:/chemin/marcha-wallet-release.p12
+   export ORG_GRADLE_PROJECT_MARCHA_STORE_PASSWORD='…'
+   export ORG_GRADLE_PROJECT_MARCHA_KEY_ALIAS=marcha-wallet
+   export ORG_GRADLE_PROJECT_MARCHA_KEY_PASSWORD='…'
+   ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a -Pexpo.android.cmakeObjectPathMax=240
+   ```
+
+   `expo.android.cmakeObjectPathMax=240` laisse CMake raccourcir les chemins des fichiers objets C++ (Expo met 1024, trop long pour Windows).
+
+   L'APK sort dans `android/app/build/outputs/apk/release/app-release.apk`. Vérifier sa signature avec `apksigner verify --print-certs` (outil du SDK, dossier `build-tools`) : l'empreinte SHA-256 doit être celle de la clé.
+5. À chaque nouvelle version, augmenter `android.versionCode` dans `app.json`, sinon Android refuse la mise à jour.
+6. Pour les App Links : remplir `public/.well-known/assetlinks.json` (package `tn.marcha.wallet` + empreinte SHA-256) et ajouter dans `app.json` les intent filters `autoVerify` pour `https://<domaine>/payer/e/*` et `https://<domaine>/recevoir/*`. Ainsi, un badge touché avec l'app fermée ouvre l'app plutôt que le site.
+7. Copier l'APK dans `public/app/marcha-wallet.apk` (le lien de téléchargement de la page `/recevoir`). Au-delà d'environ 50 Mo, hébergez-le ailleurs et changez ce lien.
+
+Autre voie, sans clé locale ni dossier court : EAS Build (compte Expo, clé gérée par Expo, compilation dans le cloud) avec `npx eas-cli@latest build -p android --profile preview`.
 
 ## Essai sur deux téléphones
 
