@@ -1,0 +1,4 @@
+R_DEF: Internal format may change without notice
+local
+string marcha_hce_description
+xml marcha_hce_aid_list
