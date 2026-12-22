@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, Camera, CheckCheck, Printer, ReceiptText, X } from "lucide-react";
 import { apiRequest } from "./api";
+import { createBarcodeDetector } from "./barcode";
 
 type Translate = (text: string) => string;
 
@@ -225,10 +226,6 @@ export function NotificationBell({ t, pollMs = 30000 }: { t: Translate; pollMs?:
 // QR scanner: opens the employee's payment page from their QR code
 // ---------------------------------------------------------------------------
 
-type DetectedCode = { rawValue: string };
-type BarcodeDetectorLike = { detect: (source: HTMLVideoElement) => Promise<DetectedCode[]> };
-type BarcodeWindow = Window & { BarcodeDetector?: new (options: { formats: string[] }) => BarcodeDetectorLike };
-
 const payPathPattern = /^\/payer\/(?:e\/)?[A-Za-z0-9_-]{24,64}$/;
 
 /** Only MARCHA payment links on this site are accepted: a scanned code never opens another website. */
@@ -248,17 +245,19 @@ export function QrScanner({ t, onClose }: { t: Translate; onClose: () => void })
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    const Detector = (window as BarcodeWindow).BarcodeDetector;
-    if (!Detector || !navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setState("unsupported");
       return;
     }
     let stream: MediaStream | null = null;
     let timer: number | undefined;
     let stopped = false;
-    const detector = new Detector({ formats: ["qr_code"] });
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false })
-      .then(async (media) => {
+    createBarcodeDetector(["qr_code"])
+      .then((detector) => {
+        if (!detector) throw new Error("unsupported");
+        return navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false }).then((media) => ({ detector, media }));
+      })
+      .then(async ({ detector, media }) => {
         if (stopped) { media.getTracks().forEach((track) => track.stop()); return; }
         stream = media;
         if (!video.current) return;
@@ -282,7 +281,7 @@ export function QrScanner({ t, onClose }: { t: Translate; onClose: () => void })
           } catch { /* next frame */ }
         }, 350);
       })
-      .catch(() => setState("denied"));
+      .catch((reason: unknown) => { if (!stopped) setState(reason instanceof Error && reason.message === "unsupported" ? "unsupported" : "denied"); });
     return () => {
       stopped = true;
       window.clearInterval(timer);

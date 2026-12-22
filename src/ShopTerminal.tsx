@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
 import { ArrowLeft, Banknote, Camera, CameraOff, Calculator, CreditCard, Delete, Maximize2, Minimize2, Minus, Nfc, Plus, QrCode, RotateCcw, ScanLine, Search, ShoppingBasket, Trash2, X } from "lucide-react";
 import { ApiError, apiRequest } from "./api";
+import { createBarcodeDetector } from "./barcode";
 import { PaymentSuccessAnimation } from "./EmployeePayments";
 import "./shop-terminal.css";
 
@@ -48,9 +49,7 @@ function scanBeep(ok = true) {
   } catch { /* no sound available */ }
 }
 
-type Detector = { detect: (source: CanvasImageSource) => Promise<{ rawValue: string }[]> };
-
-/** Camera scanner for product labels (QR) and barcodes. Chrome on Android / desktop. */
+/** Camera scanner for product labels (QR) and barcodes. Every browser with a camera (ZXing when the browser has no reader). */
 function ProductCamera({ t, onCode }: { t: Translate; onCode: (code: string) => void }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [state, setState] = useState<"starting" | "on" | "unsupported" | "denied">("starting");
@@ -58,15 +57,17 @@ function ProductCamera({ t, onCode }: { t: Translate; onCode: (code: string) => 
   onCodeRef.current = onCode;
 
   useEffect(() => {
-    const DetectorClass = (window as unknown as { BarcodeDetector?: new (options: { formats: string[] }) => Detector }).BarcodeDetector;
-    if (!DetectorClass || !navigator.mediaDevices?.getUserMedia) { setState("unsupported"); return; }
+    if (!navigator.mediaDevices?.getUserMedia) { setState("unsupported"); return; }
     let stream: MediaStream | null = null;
     let stopped = false;
     let timer: number | undefined;
     const last = { code: "", at: 0 };
-    const detector = new DetectorClass({ formats: ["qr_code", "ean_13", "ean_8", "code_128", "upc_a", "upc_e"] });
-    navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false })
-      .then(async (media) => {
+    createBarcodeDetector(["qr_code", "ean_13", "ean_8", "code_128", "upc_a", "upc_e"])
+      .then((detector) => {
+        if (!detector) throw new Error("unsupported");
+        return navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false }).then((media) => ({ detector, media }));
+      })
+      .then(async ({ detector, media }) => {
         if (stopped) { media.getTracks().forEach((track) => track.stop()); return; }
         stream = media;
         const video = videoRef.current;
@@ -92,7 +93,7 @@ function ProductCamera({ t, onCode }: { t: Translate; onCode: (code: string) => 
         };
         void loop();
       })
-      .catch(() => setState("denied"));
+      .catch((reason: unknown) => { if (!stopped) setState(reason instanceof Error && reason.message === "unsupported" ? "unsupported" : "denied"); });
     return () => {
       stopped = true;
       window.clearTimeout(timer);
