@@ -98,7 +98,7 @@ export default function Send() {
 
       {mode === "tap" && (
         availability === "ready"
-          ? <TapPulse label="Approchez votre téléphone de celui qui reçoit" />
+          ? <TapPulse label="Approchez votre téléphone" hint="Du téléphone de la personne qui reçoit." />
           : availability && <NfcOffNotice availability={availability} fallback="utilisez son numéro de compte ou son QR code." />
       )}
 

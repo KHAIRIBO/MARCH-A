@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import { useReducedMotion } from "react-native-reanimated";
 import { Text } from "./text";
-import { Confetti, CountUpText, Floating, PressableScale } from "./motion";
+import { CountUpText, Floating, PressableScale } from "./motion";
 
 jest.mock("react-native-reanimated", () => ({
   ...jest.requireActual("react-native-reanimated/mock"),
@@ -44,17 +44,6 @@ test("a hidden balance never shows digits, even while counting", async () => {
 test("the screen reader hears the final amount, not every step", async () => {
   await render(<CountUpText value={12.5} format={format} />);
   expect(screen.getByLabelText("12.500 DT")).toBeTruthy();
-});
-
-test("no confetti with reduce motion", async () => {
-  reduceMotion(true);
-  await render(<Confetti count={12} />);
-  expect(screen.queryAllByTestId("confetti-piece")).toHaveLength(0);
-});
-
-test("confetti draws its pieces", async () => {
-  await render(<Confetti count={12} />);
-  expect(screen.getAllByTestId("confetti-piece")).toHaveLength(12);
 });
 
 test("a pressable that shrinks still presses", async () => {

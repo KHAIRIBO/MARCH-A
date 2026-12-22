@@ -31,6 +31,11 @@ export function formatAccountNumber(value: string): string {
 }
 
 /** While typing: keeps digits only, at most 10, grouped 4 4 2. */
+/** The last four digits only, for the home screen, e.g. "•• 5112". */
+export function maskedAccountNumber(value: string): string {
+  return `•• ${normalizeAccountNumber(value).slice(-4)}`;
+}
+
 export function formatAccountNumberInput(text: string): string {
   return formatAccountNumber(text.replace(/\D/g, "").slice(0, 10));
 }

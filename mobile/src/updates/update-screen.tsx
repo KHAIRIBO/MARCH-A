@@ -1,7 +1,7 @@
 import { router } from "expo-router";
+import { Download } from "lucide-react-native";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import { Khairi } from "@/components/khairi";
 import { Text } from "@/components/text";
 import { Body, Button, ErrorText, Screen, Title } from "@/components/ui";
 import { radius, spacing, usePalette } from "@/theme";
@@ -52,7 +52,9 @@ export function UpdateScreen({ required = false, installerDeps = nativeInstaller
 
   return (
     <Screen style={styles.center}>
-      <Khairi pose="bust" height={150} motion="float" />
+      <View style={[styles.badge, { backgroundColor: palette.tint }]}>
+        <Download size={34} color={palette.primary} />
+      </View>
       <Title style={styles.text}>{required ? "Mise à jour nécessaire" : "Nouvelle version"}</Title>
       <Body style={styles.text}>{`MARCHA Wallet ${release.versionName} est disponible (${megabytes(apk.sizeBytes)}).`}</Body>
       {required && <Body muted style={styles.text}>Cette version de l’app n’est plus prise en charge. Installez la nouvelle pour continuer.</Body>}
@@ -89,6 +91,7 @@ export function UpdateScreen({ required = false, installerDeps = nativeInstaller
 const styles = StyleSheet.create({
   center: { justifyContent: "center", gap: spacing.md },
   text: { textAlign: "center" },
+  badge: { width: 88, height: 88, borderRadius: 44, alignItems: "center", justifyContent: "center", alignSelf: "center", marginBottom: spacing.sm },
   progressBlock: { gap: spacing.sm },
   track: { height: 10, borderRadius: radius.pill, overflow: "hidden" },
   fill: { height: "100%", borderRadius: radius.pill },

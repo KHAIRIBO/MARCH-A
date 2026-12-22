@@ -1,25 +1,30 @@
 import { router } from "expo-router";
-import { ArrowLeft } from "lucide-react-native";
+import { ChevronLeft } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Text } from "@/components/text";
-import { spacing, usePalette } from "@/theme";
+import { usePalette } from "@/theme";
 
-export function Header({ title }: { title: string }) {
+/** Screen title, centred; with a round back button except on the tab screens. */
+export function Header({ title, back = true }: { title: string; back?: boolean }) {
   const palette = usePalette();
   return (
     <View style={styles.row}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={12}
-        onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
-        style={[styles.back, { backgroundColor: palette.surfaceAlt }]}>
-        <ArrowLeft size={20} color={palette.text} />
-      </Pressable>
-      <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]}>{title}</Text>
+      {back ? (
+        <Pressable accessibilityRole="button" accessibilityLabel="Retour" hitSlop={12}
+          onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))}
+          style={[styles.back, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+          <ChevronLeft size={22} color={palette.text} />
+        </Pressable>
+      ) : <View style={styles.spacer} />}
+      <Text accessibilityRole="header" style={[styles.title, { color: palette.text }]} numberOfLines={1}>{title}</Text>
+      <View style={styles.spacer} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  back: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 22, fontWeight: "800" },
+  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 },
+  back: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: "center", justifyContent: "center" },
+  spacer: { width: 40 },
+  title: { flex: 1, textAlign: "center", fontSize: 17, fontWeight: "800" },
 });

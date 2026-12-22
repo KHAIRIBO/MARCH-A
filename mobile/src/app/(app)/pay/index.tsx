@@ -46,7 +46,7 @@ export default function Pay() {
         </>
       ) : (
         <>
-          {availability === "ready" && <TapPulse label="Approchez votre téléphone du badge" />}
+          {availability === "ready" && <TapPulse label="Approchez votre téléphone" hint="Du badge MARCHA ou du téléphone de la caisse." />}
           {availability === "off" && <NfcOffNotice availability="off" fallback="scannez le QR code du vendeur." />}
           <Button label="Scanner un QR" variant="secondary" icon={<QrCode size={18} color={palette.text} />} onPress={() => setScanning(true)} />
         </>

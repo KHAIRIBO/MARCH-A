@@ -9,7 +9,6 @@ import QRCode from "react-native-qrcode-svg";
 import { ApiError } from "@/api/client";
 import { useSession } from "@/auth/session";
 import { Header } from "@/components/header";
-import { Khairi } from "@/components/khairi";
 import { PressableScale } from "@/components/motion";
 import { NfcOffNotice } from "@/components/nfc-off-notice";
 import { SuccessAnimation } from "@/components/success-animation";
@@ -167,7 +166,7 @@ export function CaisseScreen() {
           <Body muted>{sale.description ?? "Montant à payer"}</Body>
           <Text style={[styles.bigAmount, { color: palette.text }]}>{formatTnd(sale.amountTnd)}</Text>
         </Card>
-        {availability === "ready" && <TapPulse label="Approchez le téléphone du client" />}
+        {availability === "ready" && <TapPulse label="Approchez le téléphone du client" hint="Le client ouvre MARCHA Wallet puis Payer." />}
         {(availability === "off" || availability === "unsupported") && (
           <NfcOffNotice availability={availability} fallback="faites scanner le QR code au client." />
         )}
@@ -185,9 +184,6 @@ export function CaisseScreen() {
   return (
     <Screen>
       <Header title="Mode caisse" />
-      <View style={styles.intro}>
-        <Khairi pose="bust" height={72} motion="float" message={user?.firstName ? `Bonne caisse, ${user.firstName} !` : "Bonne caisse !"} />
-      </View>
       <Card style={styles.center}>
         <Body muted>Montant à encaisser</Body>
         <Text style={[styles.bigAmount, { color: text ? palette.text : palette.textMuted }]} numberOfLines={1} adjustsFontSizeToFit>
@@ -221,7 +217,6 @@ export function CaisseScreen() {
 }
 
 const styles = StyleSheet.create({
-  intro: { alignItems: "flex-start" },
   center: { alignItems: "center" },
   bigAmount: { fontSize: 40, fontWeight: "900", letterSpacing: -0.5, fontVariant: ["tabular-nums"] },
   quick: { flexDirection: "row", gap: spacing.sm },

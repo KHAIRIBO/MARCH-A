@@ -37,8 +37,9 @@ export function Button({ label, onPress, variant = "primary", loading, disabled,
   label: string; onPress: () => void; variant?: "primary" | "secondary" | "ghost"; loading?: boolean; disabled?: boolean; icon?: ReactNode;
 }) {
   const palette = usePalette();
-  const background = variant === "primary" ? palette.primary : variant === "secondary" ? palette.surfaceAlt : "transparent";
-  const color = variant === "primary" ? palette.onPrimary : palette.text;
+  const background = variant === "primary" ? palette.primary : variant === "secondary" ? palette.surface : "transparent";
+  const color = variant === "primary" ? palette.onPrimary : variant === "ghost" ? palette.primary : palette.text;
+  const border = variant === "secondary" ? palette.border : "transparent";
   const inactive = disabled || loading;
   return (
     <PressableScale
@@ -46,7 +47,7 @@ export function Button({ label, onPress, variant = "primary", loading, disabled,
       accessibilityState={{ disabled: inactive, busy: loading }}
       disabled={inactive}
       onPress={onPress}
-      style={[styles.button, { backgroundColor: background, opacity: inactive ? 0.5 : 1 }]}
+      style={[styles.button, { backgroundColor: background, borderColor: border, opacity: inactive ? 0.5 : 1 }]}
     >
       {loading ? <ActivityIndicator color={color} /> : (
         <View style={styles.buttonRow}>
@@ -62,7 +63,7 @@ export function Field({ label, error, ...props }: TextInputProps & { label: stri
   const palette = usePalette();
   return (
     <View style={styles.field}>
-      <Text style={[styles.fieldLabel, { color: palette.textMuted }]}>{label}</Text>
+      <Text style={[styles.fieldLabel, { color: palette.text }]}>{label}</Text>
       <TextInput
         placeholderTextColor={palette.textMuted}
         {...props}
@@ -87,14 +88,14 @@ export function ErrorText({ message }: { message: string | null | undefined }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   content: { padding: spacing.lg, gap: spacing.lg },
-  title: { fontSize: 26, fontWeight: "800", letterSpacing: -0.3 },
+  title: { fontSize: 28, fontWeight: "800", letterSpacing: -0.4 },
   body: { fontSize: 15, lineHeight: 22 },
-  button: { minHeight: 52, borderRadius: radius.md, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg },
+  button: { minHeight: 52, borderRadius: radius.md, borderWidth: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg },
   buttonRow: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  buttonLabel: { fontSize: 16, fontWeight: "700" },
+  buttonLabel: { fontSize: 16, fontWeight: "800" },
   field: { gap: 6 },
-  fieldLabel: { fontSize: 13, fontWeight: "600" },
+  fieldLabel: { fontSize: 13, fontWeight: "700" },
   fieldError: { fontSize: 13 },
-  input: { minHeight: 50, borderWidth: 1, borderRadius: radius.sm, paddingHorizontal: spacing.md, fontSize: 16, fontFamily },
+  input: { minHeight: 52, borderWidth: 1, borderRadius: radius.md, paddingHorizontal: 14, fontSize: 16, fontFamily },
   card: { borderRadius: radius.lg, borderWidth: 1, padding: spacing.lg, gap: spacing.sm },
 });

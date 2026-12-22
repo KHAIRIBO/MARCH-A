@@ -1,12 +1,12 @@
 import { Link, Redirect } from "expo-router";
 import { useState } from "react";
-import { StyleSheet } from "react-native";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import { StyleSheet, View } from "react-native";
+import Animated, { FadeIn } from "react-native-reanimated";
 import { ApiError } from "@/api/client";
 import { useSession } from "@/auth/session";
-import { LogoCard } from "@/components/brand";
-import { Khairi } from "@/components/khairi";
-import { Body, Button, ErrorText, Field, Screen } from "@/components/ui";
+import { AuthHeading } from "@/components/auth-heading";
+import { Text } from "@/components/text";
+import { Button, ErrorText, Field, Screen } from "@/components/ui";
 import { errorMessage } from "@/lib/errors";
 import { spacing, usePalette } from "@/theme";
 
@@ -34,26 +34,25 @@ export default function Login() {
 
   return (
     <Screen style={styles.screen}>
-      <Animated.View entering={FadeInDown.duration(450)}>
-        <LogoCard height={132} />
-      </Animated.View>
-      <Animated.View entering={FadeInDown.delay(90).duration(450)}>
-        <Khairi pose="full" height={150} motion="float" message="Salut ! Connecte-toi avec ton compte MARCHA" />
-      </Animated.View>
-      <Animated.View entering={FadeInDown.delay(180).duration(450)} style={styles.form}>
-        <Body muted>Le même compte que sur le site MARCHA.</Body>
+      <Animated.View entering={FadeIn.duration(300)} style={styles.form}>
+        <AuthHeading title="Connexion" subtitle="Le même compte que sur le site MARCHA." />
         <Field label="E-mail" value={email} onChangeText={setEmail} autoCapitalize="none" autoComplete="email" keyboardType="email-address" textContentType="emailAddress" />
         <Field label="Mot de passe" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" textContentType="password" onSubmitEditing={submit} />
         <ErrorText message={error} />
         <Button label="Se connecter" onPress={submit} loading={busy} disabled={!email || !password} />
-        <Link href="/register" style={[styles.link, { color: palette.primary }]}>Créer un compte</Link>
+        <View style={styles.signup}>
+          <Text style={[styles.signupText, { color: palette.textMuted }]}>Pas encore de compte ?</Text>
+          <Link href="/register" style={[styles.link, { color: palette.primary }]}>Créer un compte</Link>
+        </View>
       </Animated.View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { paddingTop: spacing.xl },
+  screen: { paddingTop: spacing.xl, paddingHorizontal: spacing.xl - 4 },
   form: { gap: spacing.lg },
-  link: { textAlign: "center", fontSize: 15, fontWeight: "700", paddingVertical: spacing.sm },
+  signup: { flexDirection: "row", justifyContent: "center", alignItems: "center", gap: 6, paddingVertical: spacing.sm },
+  signupText: { fontSize: 14 },
+  link: { fontSize: 14, fontWeight: "800", paddingVertical: spacing.sm },
 });

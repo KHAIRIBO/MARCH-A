@@ -1,4 +1,4 @@
-import { confettiPieces, countUpValue, easeOutCubic } from "./motion";
+import { countUpValue, easeOutCubic } from "./motion";
 
 test("easing starts at 0, ends at 1 and starts fast", () => {
   expect(easeOutCubic(0)).toBe(0);
@@ -27,17 +27,4 @@ test("a new balance counts from the previous one, up or down", () => {
   const down = countUpValue(5, 0.5, 12.5);
   expect(down).toBeGreaterThanOrEqual(5);
   expect(down).toBeLessThanOrEqual(12.5);
-});
-
-test("confetti is the same for the same seed, in the three MARCHA colours", () => {
-  const pieces = confettiPieces(16, 7);
-  expect(confettiPieces(16, 7)).toEqual(pieces);
-  expect(pieces).toHaveLength(16);
-  expect(new Set(pieces.map((piece) => piece.color))).toEqual(new Set(["green", "orange", "lime"]));
-  for (const piece of pieces) {
-    expect(piece.x).toBeGreaterThanOrEqual(0);
-    expect(piece.x).toBeLessThanOrEqual(1);
-    expect(piece.delay).toBeGreaterThanOrEqual(0);
-    expect(piece.delay).toBeLessThan(400);
-  }
 });

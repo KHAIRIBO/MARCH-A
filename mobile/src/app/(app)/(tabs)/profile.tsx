@@ -32,7 +32,7 @@ export default function Profile() {
 
   return (
     <Screen>
-      <Header title="Mon profil" />
+      <Header title="Profil" back={false} />
       <Card>
         <Text style={[styles.name, { color: palette.text }]}>{[user?.firstName, user?.lastName].filter(Boolean).join(" ")}</Text>
         <Body muted>{user?.email}</Body>

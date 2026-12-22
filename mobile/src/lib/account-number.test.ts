@@ -1,4 +1,4 @@
-import { formatAccountNumber, formatAccountNumberInput, isValidAccountNumber, normalizeAccountNumber } from "./account-number";
+import { formatAccountNumber, maskedAccountNumber, formatAccountNumberInput, isValidAccountNumber, normalizeAccountNumber } from "./account-number";
 
 // Same vectors as server/src/transfers-core.test.ts.
 describe("account numbers", () => {
@@ -15,5 +15,12 @@ describe("account numbers", () => {
   it("formats while typing, digits only, 10 at most", () => {
     expect(formatAccountNumberInput("48217")).toBe("4821 7");
     expect(formatAccountNumberInput("4821a7390-10999")).toBe("4821 7390 10");
+  });
+});
+
+describe("maskedAccountNumber", () => {
+  it("shows only the last four digits", () => {
+    expect(maskedAccountNumber("4532 0151 12")).toBe("•• 5112");
+    expect(maskedAccountNumber("4532015112")).toBe("•• 5112");
   });
 });

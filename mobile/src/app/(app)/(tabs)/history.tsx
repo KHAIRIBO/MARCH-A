@@ -38,7 +38,7 @@ export default function History() {
 
   return (
     <Screen>
-      <Header title="Historique" />
+      <Header title="Historique" back={false} />
       <ErrorText message={error} />
       <Card>{wallet ? <ActivityList items={items} /> : null}</Card>
       <ErrorText message={moreError} />

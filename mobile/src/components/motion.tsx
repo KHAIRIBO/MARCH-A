@@ -1,19 +1,17 @@
 // Animated building blocks. Every one of them goes still when the phone asks for reduced motion.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, View, type PressableProps, type StyleProp, type TextProps, type ViewStyle } from "react-native";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Pressable, type PressableProps, type StyleProp, type TextProps, type ViewStyle } from "react-native";
 import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withDelay,
   withRepeat,
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { confettiPieces, countUpValue, type ConfettiColor } from "@/lib/motion";
-import { brand } from "@/theme";
+import { countUpValue } from "@/lib/motion";
 import { Text } from "./text";
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
@@ -106,48 +104,3 @@ export function CountUpText({ value, format, hidden = false, mask = "•••�
     </Text>
   );
 }
-
-const confettiColors: Record<ConfettiColor, string> = { green: brand.green, orange: brand.orange, lime: brand.lime };
-
-/** A short burst of MARCHA-coloured confetti over its parent. Nothing with reduced motion. */
-export function Confetti({ count = 18, seed = 7, height = 320 }: { count?: number; seed?: number; height?: number }) {
-  const reduceMotion = useReducedMotion();
-  const pieces = useMemo(() => confettiPieces(count, seed), [count, seed]);
-  if (reduceMotion) return null;
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {pieces.map((piece, index) => (
-        <ConfettiBit key={index} piece={piece} height={height} />
-      ))}
-    </View>
-  );
-}
-
-function ConfettiBit({ piece, height }: { piece: ReturnType<typeof confettiPieces>[number]; height: number }) {
-  const fall = useSharedValue(0);
-  useEffect(() => {
-    fall.value = withDelay(piece.delay, withTiming(1, { duration: 1100, easing: Easing.out(Easing.quad) }));
-  }, [fall, piece.delay]);
-  const animated = useAnimatedStyle(() => ({
-    opacity: 1 - fall.value * fall.value,
-    transform: [
-      { translateY: fall.value * height },
-      { translateX: fall.value * piece.drift * 40 },
-      { rotate: `${fall.value * piece.spin * 360}deg` },
-    ],
-  }));
-  return (
-    <Animated.View
-      testID="confetti-piece"
-      style={[
-        styles.bit,
-        { left: `${piece.x * 100}%`, width: piece.size, height: piece.size * 0.5, backgroundColor: confettiColors[piece.color] },
-        animated,
-      ]}
-    />
-  );
-}
-
-const styles = StyleSheet.create({
-  bit: { position: "absolute", top: -8, borderRadius: 2 },
-});

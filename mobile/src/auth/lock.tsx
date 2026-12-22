@@ -1,6 +1,8 @@
 import * as LocalAuthentication from "expo-local-authentication";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { LockKeyhole } from "lucide-react-native";
 import { AppState, StyleSheet, View } from "react-native";
+import { MarchaMark } from "@/components/brand";
 import { Text } from "@/components/text";
 import { Button } from "@/components/ui";
 import { spacing, usePalette } from "@/theme";
@@ -60,9 +62,13 @@ export function AppLock({ startUnlocked, children }: { startUnlocked: boolean; c
     <View style={styles.fill}>
       {children}
       {locked && (
-        <View style={[StyleSheet.absoluteFill, styles.lock, { backgroundColor: palette.hero }]} accessibilityViewIsModal>
-          <Text style={[styles.brand, { color: palette.onHero }]}>MARCHA</Text>
-          <Text style={[styles.text, { color: palette.onHero }]}>Votre portefeuille est verrouillé.</Text>
+        <View style={[StyleSheet.absoluteFill, styles.lock, { backgroundColor: palette.background }]} accessibilityViewIsModal>
+          <MarchaMark height={44} />
+          <View style={[styles.badge, { backgroundColor: palette.tint }]}>
+            <LockKeyhole size={28} color={palette.primary} />
+          </View>
+          <Text style={[styles.brand, { color: palette.text }]}>MARCHA Wallet</Text>
+          <Text style={[styles.text, { color: palette.textMuted }]}>Votre portefeuille est verrouillé.</Text>
           <View style={styles.action}>
             <Button label="Déverrouiller" onPress={unlock} loading={busy} />
           </View>
@@ -75,7 +81,8 @@ export function AppLock({ startUnlocked, children }: { startUnlocked: boolean; c
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   lock: { alignItems: "center", justifyContent: "center", gap: spacing.lg, padding: spacing.xl },
-  brand: { fontSize: 34, fontWeight: "900", letterSpacing: 4 },
-  text: { fontSize: 16, opacity: 0.9 },
+  badge: { width: 64, height: 64, borderRadius: 32, alignItems: "center", justifyContent: "center", marginTop: spacing.lg },
+  brand: { fontSize: 22, fontWeight: "800" },
+  text: { fontSize: 15 },
   action: { alignSelf: "stretch" },
 });

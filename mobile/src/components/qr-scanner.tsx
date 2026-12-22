@@ -32,7 +32,7 @@ export function QrScanner({ onLink }: { onLink: (link: MarchaLink) => void }) {
       <View style={[styles.frame, { borderColor: palette.border }]}>
         {/* The camera runs only while this screen is visible; coming back starts a fresh scan. */}
         {focused && <LiveCamera onLink={onLink} onOtherCode={() => setHint("Ce QR code n'est pas un QR code MARCHA.")} />}
-        <View style={[styles.viewfinder, { borderColor: palette.onHero }]} />
+        <View style={[styles.viewfinder, { borderColor: "#FFFFFF" }]} />
       </View>
       <Text style={[styles.hint, { color: hint ? palette.danger : palette.textMuted }]} accessibilityLiveRegion="polite">
         {hint ?? "Placez le QR code dans le cadre."}

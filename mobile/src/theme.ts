@@ -13,15 +13,18 @@ export const brand = {
   white: "#FFFFFF",
   danger: "#B3261E",
   orange: "#F3741A",
-  logoCream: "#FEF4DC",
 };
 
 export type Palette = {
   background: string;
   surface: string;
+  /** Neutral fill: pressed rows, icon circles. */
   surfaceAlt: string;
+  /** Pale green fill: action tiles, the success circle, the NFC rings. */
+  tint: string;
   text: string;
   textMuted: string;
+  /** Main buttons, links, active tab. */
   primary: string;
   onPrimary: string;
   accent: string;
@@ -34,50 +37,50 @@ export type Palette = {
   /** The logo's orange: accents, never body text. */
   warm: string;
   /** The logo's own cream: the logo always sits on it, in light and dark mode. */
-  logoSurface: string;
 };
 
+// « Pro et simple »: white (or near black), thin borders, MARCHA green only where it matters.
 export const palettes: Record<"light" | "dark", Palette> = {
   light: {
-    background: brand.cream,
+    background: brand.white,
     surface: brand.white,
-    surfaceAlt: brand.pale,
-    text: brand.ink,
-    textMuted: brand.muted,
-    primary: brand.green,
+    surfaceAlt: "#F2F5F3",
+    tint: "#EEF5F1",
+    text: "#0F1A14",
+    textMuted: "#66736C",
+    primary: "#1E7A4C",
     onPrimary: brand.white,
-    accent: brand.lime,
-    border: "#D9E2DB",
+    accent: "#E3F2E8",
+    border: "#E4E9E6",
     danger: brand.danger,
-    credit: brand.green,
-    debit: brand.ink,
-    hero: brand.forest,
-    onHero: brand.cream,
+    credit: "#1E7A4C",
+    debit: "#0F1A14",
+    hero: "#1E7A4C",
+    onHero: brand.white,
     warm: brand.orange,
-    logoSurface: brand.logoCream,
   },
   dark: {
-    background: "#0C1A13",
-    surface: "#13261C",
-    surfaceAlt: "#1B3326",
+    background: "#0B110E",
+    surface: "#101915",
+    surfaceAlt: "#15211B",
+    tint: "#15211B",
     text: "#EEF3EF",
-    textMuted: "#A3B5AA",
-    primary: brand.soft,
-    onPrimary: "#0C1A13",
-    accent: brand.lime,
-    border: "#25402F",
+    textMuted: "#9AA8A0",
+    primary: "#7FCB9C",
+    onPrimary: "#0B110E",
+    accent: "#16301F",
+    border: "#1F2C26",
     danger: "#F2B8B5",
-    credit: brand.soft,
+    credit: "#7FCB9C",
     debit: "#EEF3EF",
-    hero: "#174A33",
-    onHero: brand.cream,
+    hero: "#7FCB9C",
+    onHero: "#0B110E",
     warm: "#F7934C",
-    logoSurface: brand.logoCream,
   },
 };
 
 export const spacing = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 };
-export const radius = { sm: 10, md: 16, lg: 24, pill: 999 };
+export const radius = { sm: 10, md: 12, lg: 16, pill: 999 };
 
 export function usePalette(): Palette {
   return palettes[useColorScheme() === "dark" ? "dark" : "light"];

@@ -2,10 +2,8 @@ import { Link, Redirect } from "expo-router";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
 import { ApiError } from "@/api/client";
-import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSession } from "@/auth/session";
-import { LogoCard } from "@/components/brand";
-import { Khairi } from "@/components/khairi";
+import { AuthHeading } from "@/components/auth-heading";
 import { Body, Button, Card, ErrorText, Field, Screen, Title } from "@/components/ui";
 import { errorMessage } from "@/lib/errors";
 import { spacing, usePalette } from "@/theme";
@@ -46,14 +44,8 @@ export default function Register() {
   }
 
   return (
-    <Screen>
-      <Animated.View entering={FadeInDown.duration(450)}>
-        <LogoCard height={96} />
-      </Animated.View>
-      <Animated.View entering={FadeInDown.delay(90).duration(450)}>
-        <Khairi pose="bust" height={104} motion="float" message="Bienvenue chez MARCHA !" />
-      </Animated.View>
-      <Title>Créer un compte</Title>
+    <Screen style={styles.screen}>
+      <AuthHeading title="Créer un compte" subtitle="Payez, envoyez et recevez avec votre crédit MARCHA." />
       <Field label="Prénom" value={form.firstName} onChangeText={set("firstName")} autoComplete="given-name" />
       <Field label="Nom" value={form.lastName} onChangeText={set("lastName")} autoComplete="family-name" />
       <Field label="E-mail" value={form.email} onChangeText={set("email")} autoCapitalize="none" keyboardType="email-address" autoComplete="email" />
@@ -68,5 +60,6 @@ export default function Register() {
 }
 
 const styles = StyleSheet.create({
+  screen: { paddingTop: spacing.xl, paddingHorizontal: spacing.xl - 4 },
   link: { textAlign: "center", fontSize: 15, fontWeight: "700", paddingVertical: spacing.sm },
 });
