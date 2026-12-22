@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "tn.marcha.wallet",
-      "versionCode": 3,
+      "versionCode": 4,
       "permissions": [
         "NFC",
         "REQUEST_INSTALL_PACKAGES"
