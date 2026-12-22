@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { ArrowDownLeft, ArrowUpRight, Gift, ReceiptText, RotateCcw, ShoppingBag, Store, Ticket, type LucideIcon } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
+import { Khairi } from "@/components/khairi";
 import { Text } from "@/components/text";
 import type { WalletTransaction } from "@/api/types";
 import { describeTransaction } from "@/lib/activity";
@@ -19,9 +20,16 @@ const icons: Record<string, LucideIcon> = {
   transfer_out: ArrowUpRight,
 };
 
-export function ActivityList({ items, empty = "Aucune activité pour l'instant." }: { items: WalletTransaction[]; empty?: string }) {
+export function ActivityList({ items, empty = "Ton premier achat apparaîtra ici" }: { items: WalletTransaction[]; empty?: string }) {
   const palette = usePalette();
-  if (!items.length) return <Text style={[styles.empty, { color: palette.textMuted }]}>{empty}</Text>;
+  if (!items.length) {
+    return (
+      <View style={styles.emptyWrap}>
+        <Khairi pose="bust" height={96} motion="float" />
+        <Text style={[styles.empty, { color: palette.textMuted }]}>{empty}</Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.list}>
       {items.map((item) => {
@@ -56,6 +64,7 @@ export function ActivityList({ items, empty = "Aucune activité pour l'instant."
 
 const styles = StyleSheet.create({
   list: { gap: 2 },
+  emptyWrap: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.md },
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.sm, paddingHorizontal: spacing.xs, borderRadius: radius.sm },
   icon: { width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center" },
   main: { flex: 1, gap: 2 },

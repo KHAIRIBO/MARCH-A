@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -11,6 +10,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from "react-native";
+import { PressableScale } from "@/components/motion";
 import { Text, fontFamily } from "@/components/text";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { radius, spacing, usePalette } from "@/theme";
@@ -41,12 +41,12 @@ export function Button({ label, onPress, variant = "primary", loading, disabled,
   const color = variant === "primary" ? palette.onPrimary : palette.text;
   const inactive = disabled || loading;
   return (
-    <Pressable
+    <PressableScale
       accessibilityRole="button"
       accessibilityState={{ disabled: inactive, busy: loading }}
       disabled={inactive}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: background, opacity: inactive ? 0.5 : pressed ? 0.85 : 1 }]}
+      style={[styles.button, { backgroundColor: background, opacity: inactive ? 0.5 : 1 }]}
     >
       {loading ? <ActivityIndicator color={color} /> : (
         <View style={styles.buttonRow}>
@@ -54,7 +54,7 @@ export function Button({ label, onPress, variant = "primary", loading, disabled,
           <Text style={[styles.buttonLabel, { color }]}>{label}</Text>
         </View>
       )}
-    </Pressable>
+    </PressableScale>
   );
 }
 

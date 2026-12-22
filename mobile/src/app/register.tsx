@@ -2,7 +2,10 @@ import { Link, Redirect } from "expo-router";
 import { useState } from "react";
 import { StyleSheet } from "react-native";
 import { ApiError } from "@/api/client";
+import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSession } from "@/auth/session";
+import { LogoCard } from "@/components/brand";
+import { Khairi } from "@/components/khairi";
 import { Body, Button, Card, ErrorText, Field, Screen, Title } from "@/components/ui";
 import { errorMessage } from "@/lib/errors";
 import { spacing, usePalette } from "@/theme";
@@ -44,6 +47,12 @@ export default function Register() {
 
   return (
     <Screen>
+      <Animated.View entering={FadeInDown.duration(450)}>
+        <LogoCard height={96} />
+      </Animated.View>
+      <Animated.View entering={FadeInDown.delay(90).duration(450)}>
+        <Khairi pose="bust" height={104} motion="float" message="Bienvenue chez MARCHA !" />
+      </Animated.View>
       <Title>Créer un compte</Title>
       <Field label="Prénom" value={form.firstName} onChangeText={set("firstName")} autoComplete="given-name" />
       <Field label="Nom" value={form.lastName} onChangeText={set("lastName")} autoComplete="family-name" />
