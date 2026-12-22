@@ -75,6 +75,22 @@ La signature passe par le plugin `plugins/release-signing.js` : il lit la clé d
 
 Autre voie, sans clé locale ni dossier court : EAS Build (compte Expo, clé gérée par Expo, compilation dans le cloud) avec `npx eas-cli@latest build -p android --profile preview`.
 
+## Mise à jour depuis l’app
+
+Depuis la version 1.1.0 (versionCode 3), l’app demande au serveur (`GET /api/app/latest`) s’il existe une version plus récente : au démarrage, puis à chaque retour dans l’app, au plus une fois par heure. Si oui, un bandeau « Nouvelle version » apparaît sur l’accueil. L’app télécharge l’APK fait pour le téléphone (64 ou 32 bits), vérifie sa taille et son empreinte SHA-256, puis ouvre l’installateur d’Android. La première fois, Android demande d’autoriser MARCHA Wallet à installer des applications.
+
+1. Une seule fois : appliquer la migration `supabase/migrations/20261223090000_app_updates_bucket.sql` (elle crée le bucket public `app`).
+2. Construire et signer la nouvelle version, avec un `android.versionCode` plus grand dans `app.json`, et toujours avec la même clé.
+3. À la racine du dépôt (le `.env` du serveur donne `SUPABASE_URL` et `SUPABASE_SECRET_KEY`) :
+
+   ```bash
+   npm run app:publish -- --version-code 3 --version-name 1.1.0 --arm64 marcha-wallet-arm64-v8a.apk --armv7 marcha-wallet-armeabi-v7a.apk --notes "Ce qui change"
+   ```
+
+   La commande envoie les APK, puis `latest.json` en dernier : l’app ne voit jamais une version dont les fichiers manquent. Ajouter `--min N` force la mise à jour de toutes les versions plus anciennes que N (écran bloquant). Le serveur la donne en moins de 2 minutes ; chaque téléphone la voit à la prochaine ouverture de l’app (au plus une vérification par heure).
+
+Les versions 1 et 2 ne savent pas se mettre à jour seules : il faut installer la 1.1.0 à la main une fois. Chaque téléchargement compte dans le trafic sortant de Supabase (5 Go par mois sur l’offre gratuite, soit environ 180 mises à jour de 27 Mo).
+
 ## Essai sur deux téléphones
 
 Préparation : la migration `20261222120000_wallet_transfers.sql` est appliquée, puis le test `supabase/tests/wallet_transfer_test.sql` affiche 14 « PASS ». On a deux comptes clients A et B avec du crédit, un employé avec son badge NFC programmé, et deux téléphones Android avec NFC et l'app installée.

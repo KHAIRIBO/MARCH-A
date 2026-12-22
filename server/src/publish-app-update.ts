@@ -27,8 +27,10 @@ for (const [abi, file] of files) {
   if (!file) continue;
   const bytes = fs.readFileSync(file);
   if (bytes.subarray(0, 2).toString("latin1") !== "PK") throw new Error(`${file} n’est pas un APK.`);
-  const path = `releases/marcha-wallet-${versionCode}-${abi}.apk`;
-  apks[abi] = { path, sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.length };
+  const sha256 = createHash("sha256").update(bytes).digest("hex");
+  // The fingerprint in the name gives every new file its own address, so a year-long CDN cache never serves an old one.
+  const path = `releases/marcha-wallet-${versionCode}-${abi}-${sha256.slice(0, 12)}.apk`;
+  apks[abi] = { path, sha256, sizeBytes: bytes.length };
 }
 
 // Checked before anything is uploaded.
