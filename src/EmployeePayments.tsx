@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties, type Form
 import QRCode from "qrcode";
 import { ArrowLeft, Store, Banknote, CreditCard, History, Nfc, Plus, Printer, QrCode, ReceiptText, RefreshCw, Search, Truck, Wallet, X } from "lucide-react";
 import { ApiError, apiRequest } from "./api";
+import { nfcBadgeMode } from "./nfc-badge";
 import { NotificationBell, ReceiptModal, formatDateTime, receiptMethodLabel } from "./PaymentShared";
 
 type Translate = (text: string) => string;
@@ -86,6 +87,8 @@ export function EmployeeDashboard({ t, onExit }: { t: Translate; onExit: () => v
   const [payPointError, setPayPointError] = useState("");
   const [charge, setCharge] = useState<{ orderId?: string; orderNumber?: string } | null>(null);
   const [nfc, setNfc] = useState<{ state: "idle" | "waiting" | "done" | "error"; message: string }>({ state: "idle", message: "" });
+  const [badgeMode] = useState(() => nfcBadgeMode({ hasWebNfc: nfcSupported(), userAgent: navigator.userAgent, maxTouchPoints: navigator.maxTouchPoints ?? 0 }));
+  const [linkCopied, setLinkCopied] = useState(false);
   const [tab, setTab] = useState<"orders" | "history">("orders");
   const [summary, setSummary] = useState<DaySummary | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
@@ -139,6 +142,17 @@ export function EmployeeDashboard({ t, onExit }: { t: Translate; onExit: () => v
       })
       .catch((reason: unknown) => setPayPointError(reason instanceof Error ? reason.message : t("Le QR code n'a pas pu être créé.")));
   }, [access, t]);
+
+  const copyBadgeLink = async () => {
+    if (!payPoint) return;
+    try {
+      await navigator.clipboard.writeText(payPoint.link);
+      setLinkCopied(true);
+    } catch {
+      // No clipboard (old browser): the link stays visible below, to select by hand.
+      setLinkCopied(false);
+    }
+  };
 
   const programBadge = async () => {
     if (!payPoint) return;
@@ -239,7 +253,7 @@ export function EmployeeDashboard({ t, onExit }: { t: Translate; onExit: () => v
               <Plus size={16} /> {t("Nouvelle vente")}
             </button>
             <a className="staff-button" href="/caisse"><Store size={16} /> {t("Mode caisse boutique")}</a>
-            {nfcSupported() && (
+            {badgeMode === "write" && (
               <button type="button" className="staff-button" onClick={() => void programBadge()} disabled={!payPoint || nfc.state === "waiting"}>
                 <Nfc size={16} /> {t("Programmer mon badge NFC")}
               </button>
@@ -247,7 +261,28 @@ export function EmployeeDashboard({ t, onExit }: { t: Translate; onExit: () => v
             <button type="button" className="staff-button" onClick={printQr} disabled={!payPoint}><Printer size={16} /> {t("Imprimer")}</button>
           </div>
           {nfc.message && <p className={`staff-note ${nfc.state === "error" ? "staff-note-error" : ""}`}>{nfc.message}</p>}
-          {!nfcSupported() && <p className="staff-note"><Nfc size={14} /> {t("Pour programmer un badge NFC, ouvrez cette page avec Chrome sur Android (une seule fois).")}</p>}
+          {badgeMode !== "write" && payPoint && (
+            <div className="staff-badge-help">
+              <p className="staff-note"><Nfc size={14} /> {badgeMode === "ios"
+                ? t("Un iPhone ne peut pas servir de badge NFC, mais il peut programmer un autocollant NFC à coller au dos :")
+                : t("Pour payer par NFC, programmez un autocollant NFC avec votre lien :")}</p>
+              <ol>
+                <li>{t("Installez une app gratuite d'écriture NFC, par exemple « NFC Tools ».")}</li>
+                <li>
+                  {t("Copiez votre lien de paiement :")}{" "}
+                  <button type="button" className="staff-button staff-badge-copy" onClick={() => void copyBadgeLink()}>
+                    {linkCopied ? t("Lien copié") : t("Copier le lien du badge")}
+                  </button>
+                  <code className="staff-badge-link">{payPoint.link}</code>
+                </li>
+                <li>{t("Dans l'app : Écrire, Ajouter un enregistrement, URL, collez le lien, puis Écrire.")}</li>
+                <li>{badgeMode === "ios"
+                  ? t("Approchez l'autocollant du haut de l'iPhone, puis collez-le au dos.")
+                  : t("Approchez l'autocollant du téléphone, puis collez-le au dos ou sur le comptoir.")}</li>
+              </ol>
+              <p className="staff-note">{t("Le client paie en approchant son téléphone Android (app MARCHA Wallet) de l'autocollant.")}</p>
+            </div>
+          )}
         </div>
       </section>
 

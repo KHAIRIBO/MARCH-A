@@ -1322,6 +1322,10 @@ h1, h2, h3, p { margin-top: 0; }
 .staff-paypoint-body .staff-note { color: #d4e7dc; justify-content: flex-start; text-align: start; }
 .staff-paypoint-body .staff-note-error { color: #ffd2c9; }
 .staff-paypoint-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.staff-badge-help { margin-top: 8px; padding: 12px 14px; border-radius: 14px; background: rgba(255,255,255,.08); display: flex; flex-direction: column; gap: 8px; text-align: start; }
+.staff-badge-help ol { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 8px; color: #eef6f1; font-size: 13px; line-height: 1.5; }
+.staff-paypoint .staff-badge-copy { min-height: 34px; margin: 4px 0; padding: 6px 12px; font-size: 13px; }
+.staff-badge-link { display: block; margin-top: 4px; padding: 6px 8px; border-radius: 8px; background: rgba(0,0,0,.2); color: #fff; font-size: 12px; word-break: break-all; user-select: all; }
 .staff-paypoint .staff-button { min-height: 40px; border-color: rgba(255,255,255,.3); color: #fff; background: rgba(255,255,255,.1); }
 .staff-paypoint .staff-button-dark { border-color: #fff; color: var(--deep); background: #fff; }
 @media (max-width: 560px) { .staff-paypoint { flex-direction: column; text-align: center; } .staff-paypoint-actions { justify-content: center; } .staff-paypoint-body .staff-note { justify-content: center; text-align: center; } }
