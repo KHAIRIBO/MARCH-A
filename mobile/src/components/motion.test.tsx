@@ -64,7 +64,7 @@ test("a pressable that shrinks still presses", async () => {
       <Text>Payer</Text>
     </PressableScale>,
   );
-  fireEvent.press(screen.getByRole("button"));
+  await fireEvent.press(screen.getByRole("button"));
   expect(onPress).toHaveBeenCalledTimes(1);
 });
 

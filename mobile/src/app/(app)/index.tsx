@@ -1,12 +1,13 @@
 import * as SecureStore from "expo-secure-store";
 import { Link, router, type Href } from "expo-router";
-import { ArrowDownLeft, ArrowUpRight, Eye, EyeOff, Plus, ScanLine, UserRound, type LucideIcon } from "lucide-react-native";
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, Eye, EyeOff, Plus, ScanLine, Store, UserRound, type LucideIcon } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 import { useSession } from "@/auth/session";
+import { isCashier } from "@/caisse/keypad";
 import { ActivityList } from "@/components/activity-list";
 import { MarchaMark } from "@/components/brand";
 import { CountUpText, PressableScale } from "@/components/motion";
@@ -94,6 +95,22 @@ export default function Home() {
           })}
         </View>
 
+        {isCashier(user?.roles ?? []) && (
+          <Animated.View entering={FadeInDown.delay(420).duration(400)}>
+            <PressableScale accessibilityRole="button" accessibilityLabel="Mode caisse, encaisser par NFC" onPress={() => router.push("/caisse")}
+              style={[styles.till, { backgroundColor: palette.surface, borderColor: palette.warm }]}>
+              <View style={[styles.tillIcon, { backgroundColor: palette.warm }]}>
+                <Store size={22} color={palette.onPrimary} />
+              </View>
+              <View style={styles.tillText}>
+                <Text style={[styles.tillTitle, { color: palette.text }]}>Mode caisse</Text>
+                <Text style={[styles.tillSubtitle, { color: palette.textMuted }]}>Encaisser un client par NFC</Text>
+              </View>
+              <ChevronRight size={20} color={palette.textMuted} />
+            </PressableScale>
+          </Animated.View>
+        )}
+
         <Animated.View entering={FadeInDown.delay(440).duration(450)} style={[styles.section, { backgroundColor: palette.surface, borderColor: palette.border }]}>
           <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: palette.text }]}>Activité</Text>
@@ -126,6 +143,11 @@ const styles = StyleSheet.create({
   action: { alignItems: "center", gap: spacing.sm },
   actionIcon: { width: 62, height: 62, borderRadius: 20, alignItems: "center", justifyContent: "center", borderWidth: 1 },
   actionLabel: { fontSize: 13, fontWeight: "700" },
+  till: { flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: radius.lg, borderWidth: 1.5, padding: spacing.lg },
+  tillIcon: { width: 44, height: 44, borderRadius: 14, alignItems: "center", justifyContent: "center" },
+  tillText: { flex: 1, gap: 2 },
+  tillTitle: { fontSize: 16, fontWeight: "800" },
+  tillSubtitle: { fontSize: 13 },
   section: { borderRadius: radius.lg, borderWidth: 1, padding: spacing.lg, gap: spacing.sm },
   sectionHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
   sectionTitle: { fontSize: 18, fontWeight: "800" },
