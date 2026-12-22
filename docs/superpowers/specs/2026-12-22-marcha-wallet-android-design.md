@@ -8,7 +8,7 @@ Une application Android moderne qui sert de portefeuille au **crédit MARCHA**. 
 
 - **payer** dans la boutique (badge NFC de l'employé ou QR) ;
 - **recevoir** du crédit d'un autre client (NFC téléphone contre téléphone ou QR) ;
-- **envoyer** du crédit à un autre client (NFC, QR ou numéro de téléphone) ;
+- **envoyer** du crédit à un autre client : en touchant les deux téléphones (NFC) ou avec son **numéro de compte MARCHA**, créé automatiquement (le QR reste en secours) ;
 - **recharger** avec un code et consulter son historique et ses reçus.
 
 Elle utilise la même base Supabase et le même serveur Express que le site. Un client voit le même solde et le même historique sur le site et dans l'app.
@@ -20,7 +20,8 @@ Pourquoi : payer et transférer doit se faire en un geste depuis le téléphone,
 **Objectifs**
 - Une APK Android installable, en français, au design moderne et aux couleurs de MARCHA.
 - Payer à la boutique par NFC (lecture du badge employé existant) et par QR.
-- Transfert entre clients par NFC (émulation de carte, HCE), QR ou numéro de téléphone.
+- Transfert entre clients par NFC (émulation de carte, HCE) ou numéro de compte MARCHA, avec le QR en secours.
+- Un plafond d'envoi par jour **choisi par l'admin pour chaque client**, à 100 DT par défaut.
 - Les mêmes garanties d'argent qu'aujourd'hui : verrou de ligne, solde jamais négatif, pas de double débit, journal et alertes.
 
 **Non-objectifs (v1)**
@@ -44,7 +45,8 @@ Pourquoi : payer et transférer doit se faire en un geste depuis le téléphone,
 - Crédit : `GET /api/customer/wallet`, `GET /api/customer/wallet/transactions/:id/receipt`, `POST /api/customer/wallet/redeem`.
 - Auth : cookies `marcheo_access` / `marcheo_refresh` posés par `POST /api/auth/login`, vérifiés par `requireUser` (`server/src/middleware/auth.ts`).
 - CORS / origine : les requêtes sans en-tête `Origin` passent (cas de l'app native).
-- `User.phone` existe, facultatif, non vérifié, pas unique.
+- `User.phone` existe, facultatif, non vérifié, pas unique : il **n'est pas utilisé** pour les transferts.
+- Admin → Clients : `GET /api/admin/customers`, `PATCH /api/admin/customers/:id` (`server/src/routes/admin.ts`), écran dans `src/AdminStaffPanels.tsx`.
 - Notifications : table `Notification` + `notify()`. Journal : `logActivity` / `logFailure`.
 
 ## 4. Approches considérées
@@ -76,26 +78,35 @@ Pourquoi : payer et transférer doit se faire en un geste depuis le téléphone,
 - Le site n'est pas modifié : les cookies continuent de fonctionner comme aujourd'hui.
 
 ### 5.3 Transfert entre clients (base de données — migration `20261222120000_wallet_transfers.sql`, appliquée par toi)
-- Table `WalletTransfer` : `id`, `senderUserId`, `recipientUserId`, `amountTnd numeric(12,3) > 0`, `note` (≤ 80 caractères, facultative), `method` (`nfc` | `qr` | `phone`), `clientRequestId`, `createdAt`. Index unique `(senderUserId, clientRequestId)` : un même envoi rejoué ne débite qu'une fois.
+- **Numéro de compte** : nouvelle colonne `User.accountNumber` (unique, non nul après remplissage). Il a 10 chiffres et s'affiche `4821 7390 15`. Le dernier chiffre est une clé de contrôle (Luhn) : une faute de frappe est détectée avant même d'interroger le serveur. Il est généré par une fonction SQL (tirage aléatoire, nouvel essai en cas de doublon). La migration le remplit pour tous les comptes existants, et un trigger `BEFORE INSERT` le crée pour chaque nouveau compte. Il ne change jamais.
+- **Plafond** : nouvelle colonne `User.transferDailyLimitTnd numeric(12,3) NOT NULL DEFAULT 100`, avec `CHECK (>= 0)`. 0 veut dire « envois bloqués ». C'est le total envoyé par jour (heure de Tunis) ; un seul envoi ne peut pas non plus le dépasser.
+- Table `WalletTransfer` : `id`, `senderUserId`, `recipientUserId`, `amountTnd numeric(12,3) > 0`, `note` (≤ 80 caractères, facultative), `method` (`nfc` | `qr` | `account`), `clientRequestId`, `createdAt`. Index unique `(senderUserId, clientRequestId)` : un même envoi rejoué ne débite qu'une fois.
 - Table `ReceiveToken` : `id`, `tokenHash` (SHA-256, unique), `userId`, `amountTnd` (facultatif : montant fixé par celui qui reçoit), `expiresAt` (création + 2 min), `usedAt`, `createdAt`. Seule l'empreinte du jeton est stockée.
 - `WalletTransaction` : nouvelle colonne `transferId`, nouveaux types `transfer_out` et `transfer_in`, index uniques partiels (`transferId`) par type.
 - Fonction `wallet_transfer(p_sender_id, p_recipient_id, p_receive_token_hash, p_amount, p_method, p_client_request_id, p_note)`, `SECURITY DEFINER`, accordée seulement à `service_role` :
   1. Si `(sender, clientRequestId)` existe déjà, renvoyer ce résultat avec `replayed = true`.
-  2. Résoudre le destinataire : par jeton (non utilisé, non expiré, verrouillé `FOR UPDATE`, puis marqué utilisé ; si le jeton porte un montant, le montant envoyé doit être égal), ou par identifiant (cas du numéro de téléphone).
-  3. Refuser : envoi à soi-même, compte inactif, montant ≤ 0 ou à plus de 3 décimales, plafond par envoi ou plafond par jour dépassé (`TRANSFER_LIMIT`, `DAILY_LIMIT`).
+  2. Résoudre le destinataire : par jeton (non utilisé, non expiré, verrouillé `FOR UPDATE`, puis marqué utilisé ; si le jeton porte un montant, le montant envoyé doit être égal), ou par identifiant (cas du numéro de compte, résolu par le serveur).
+  3. Refuser : envoi à soi-même, compte inactif, montant ≤ 0 ou à plus de 3 décimales, envois bloqués (`TRANSFERS_DISABLED`), total du jour + montant > `transferDailyLimitTnd` de l'expéditeur (`DAILY_LIMIT`, avec le reste disponible dans le message).
   4. Verrouiller les deux `User` **dans l'ordre des identifiants** (pas d'interblocage), insérer `WalletTransfer`, puis `wallet_apply_ref(sender, -montant, 'transfer_out', …)` et `wallet_apply_ref(recipient, +montant, 'transfer_in', …)`, le tout dans la même transaction.
   5. Renvoyer `{ transferId, amountTnd, senderBalanceTnd, recipientFirstName, replayed }`.
-- Plafonds : constantes en tête de la fonction (proposition : **200 DT par envoi, 500 DT par jour et par expéditeur**, jour calculé à l'heure de Tunis).
+- Le plafond est lu dans la ligne `User` de l'expéditeur, déjà verrouillée : deux envois simultanés ne peuvent pas dépasser le plafond ensemble.
 - `finance_summary` ne compte pas `transfer_in` / `transfer_out` (ils s'annulent). À vérifier dans la migration.
-- La fin du fichier explique comment revenir en arrière. Un test `supabase/tests/wallet_transfer_test.sql` (avec `ROLLBACK`) couvre : transfert normal, rejeu, solde insuffisant, envoi à soi-même, jeton expiré, jeton déjà utilisé, montant imposé différent, plafonds, deux transferts croisés simultanés.
+- La fin du fichier explique comment revenir en arrière. Un test `supabase/tests/wallet_transfer_test.sql` (avec `ROLLBACK`) couvre : transfert normal, rejeu, solde insuffisant, envoi à soi-même, jeton expiré, jeton déjà utilisé, montant imposé différent, plafond du jour atteint, plafond à 0, numéro de compte créé à l'inscription, deux transferts croisés simultanés.
 
 ### 5.4 API de transfert (serveur, `server/src/routes/transfers.ts`, monté sur `/api/transfers`, `requireUser`)
 - `POST /receive-token` `{ amountTnd? }` → `{ token, url, expiresAt }`. `url` = `https://<domaine>/recevoir/<token>`. Les anciens jetons non utilisés du même utilisateur sont invalidés.
 - `GET /receive-token/:token` → `{ recipientFirstName, recipientInitial, amountTnd?, expiresAt }`. Prénom et initiale du nom seulement.
-- `POST /lookup-phone` `{ phone }` → `{ recipientRef, firstName, initial }`, seulement si **un seul** compte actif a ce numéro (sinon `RECIPIENT_NOT_FOUND`). `recipientRef` est un jeton de destinataire valable 2 minutes, jamais l'identifiant brut. Limite : 10 recherches par 15 minutes et par compte.
+- `POST /lookup-account` `{ accountNumber }` → `{ recipientRef, firstName, initial }` si un compte actif a ce numéro (sinon `RECIPIENT_NOT_FOUND`). La clé de contrôle est vérifiée avant toute requête. `recipientRef` est un jeton de destinataire valable 2 minutes, jamais l'identifiant brut. Limite : 10 recherches par 15 minutes et par compte, et les échecs passent par `logFailure`.
+- `GET /me` → `{ accountNumber, dailyLimitTnd, sentTodayTnd, remainingTodayTnd }` pour l'écran Envoyer.
 - `POST /` `{ token | recipientRef, amountTnd, note?, clientRequestId }` → résultat de `wallet_transfer`. Limite : 10 envois par minute et par compte.
 - Après succès (et non rejoué) : `notify` aux deux personnes (« Crédit reçu » / « Crédit envoyé ») et `logActivity` (`wallet_transfer`). Un refus déclenche `logFailure`, ce qui alimente l'alerte « Activité suspecte » existante (5 refus en 15 min).
 - `GET /api/customer/wallet` ajoute, pour les lignes de transfert, le prénom et l'initiale de l'autre personne, et les reçus couvrent aussi les transferts.
+
+### 5.4 bis Plafond choisi par l'admin
+- `PATCH /api/admin/customers/:id` accepte `transferDailyLimitTnd` (0 à 10 000 DT, 3 décimales max). Chaque changement passe par `logActivity` (`transfer_limit_changed`, ancien et nouveau montant).
+- `GET /api/admin/customers` renvoie `accountNumber` et `transferDailyLimitTnd`.
+- Admin → Clients : colonne « N° de compte » et champ « Plafond d'envoi / jour » (100 DT par défaut, 0 = bloqué) dans la fiche du client.
+- La recherche de clients accepte aussi le numéro de compte.
 
 ### 5.5 NFC
 - **Payer à la boutique** : sur l'écran Payer, l'app active le reader mode Android (le navigateur ne s'ouvre pas). Un tag dont l'URL correspond à `/payer/e/<jeton>` ouvre « Confirmer le paiement » (API existante). Le QR fait la même chose via la caméra.
@@ -120,11 +131,11 @@ Pourquoi : payer et transférer doit se faire en un geste depuis le téléphone,
 ```
 - **Connexion / inscription**, puis verrou de l'app (empreinte ou code de l'appareil) à chaque ouverture et après 5 min en arrière-plan.
 - **Payer** : animation « Approche ton téléphone du badge » + bouton « Scanner un QR » → Confirmer (montant, articles, prénom de l'employé) → empreinte → animation de succès + reçu.
-- **Recevoir** : grand QR + animation NFC, montant facultatif, compte à rebours discret. L'écran passe à « +10,000 DT de Sami B. » quand l'argent arrive (vérification toutes les 2,5 s tant que l'écran est ouvert).
-- **Envoyer** : trois onglets (NFC / QR / Téléphone) → destinataire confirmé → montant + note → empreinte → succès.
+- **Recevoir** : animation « Approche les téléphones », ton numéro de compte (copier / partager) et un QR en secours, montant facultatif. L'écran passe à « +10,000 DT de Sami B. » quand l'argent arrive (vérification toutes les 2,5 s tant que l'écran est ouvert).
+- **Envoyer** : deux façons → **« Toucher »** (NFC : on approche les deux téléphones) ou **« N° de compte »** (saisie avec espaces automatiques et contrôle de faute), plus un bouton « Scanner un QR » → destinataire confirmé (« Sami B. ») → montant + note, avec « Il te reste 60,000 DT aujourd'hui » → empreinte → succès.
 - **Recharger** : saisie du code (API existante).
 - **Historique et reçu** : liste paginée, détail du reçu.
-- **Profil** : nom, téléphone (pour qu'on puisse t'envoyer du crédit), déconnexion.
+- **Profil** : nom, numéro de compte (copier / partager), plafond du jour, déconnexion.
 - Style : sombre et clair, couleurs MARCHA reprises de `tailwind.config.js`, grandes typos pour les montants, retour haptique sur succès et erreur, montants en `0,000 DT`.
 
 ### 5.7 Sécurité (résumé)
@@ -143,11 +154,13 @@ Pourquoi : payer et transférer doit se faire en un geste depuis le téléphone,
 - Crédit MARCHA seulement (pas d'argent réel).
 - NFC complet (approche A), pour payer et pour transférer.
 - Le design général proposé (Expo, écrans, règles), accepté avec « oui ».
+- Plafond d'envoi choisi par l'admin pour chaque client, 100 DT par défaut.
+- Envoi par numéro de compte créé automatiquement, ou NFC en touchant les deux téléphones (plus d'envoi par numéro de téléphone).
 
 ## 7. Mes choix (à corriger si besoin)
-- Plafonds 200 DT par envoi et 500 DT par jour.
+- Les 100 DT sont un plafond **par jour** (et donc aussi par envoi), modifiable par l'admin de 0 à 10 000 DT.
+- Numéro de compte de 10 chiffres avec clé de contrôle, qui ne change jamais.
 - Jetons de réception valables 2 minutes et à usage unique.
-- Recherche par téléphone seulement si un seul compte a ce numéro.
 - L'app est dans `mobile/` dans ce dépôt.
 - APK de test d'abord, Play Store plus tard. L'APK est servie depuis le site (`public/app/marcha-wallet.apk`), c'est le lien de la page `/recevoir`.
 - Pas de notifications push en v1.
