@@ -54,7 +54,7 @@ La signature passe par le plugin `plugins/release-signing.js` : il lit la clé d
 
 1. Une seule fois, créer la clé hors du dépôt : `keytool -genkeypair -v -storetype PKCS12 -keystore marcha-wallet-release.p12 -alias marcha-wallet -keyalg RSA -keysize 3072 -validity 10000`. **Gardez la clé et ses mots de passe en lieu sûr, en deux copies : sans elle, aucune mise à jour de l'app n'est possible (il faudrait désinstaller puis réinstaller).**
 2. Sous Windows, le chemin du dépôt est trop long pour la compilation C++ (limite de 260 caractères). Copier `mobile/` dans un dossier court, par exemple `robocopy mobile C:\mw /E /XD node_modules android .expo build`, puis `npm ci` dans `C:\mw`.
-3. Dans ce dossier, écrire `.env` avec `EXPO_PUBLIC_API_URL=https://<domaine>`, puis lancer `npx expo prebuild -p android`.
+3. Dans ce dossier, écrire `.env` avec `EXPO_PUBLIC_API_URL=https://<domaine>`, puis lancer `npx expo prebuild -p android`. Le prebuild (surtout avec `--clean`) efface `android/local.properties` : le recréer avec `sdk.dir=C\:\\Users\\<vous>\\AppData\\Local\\Android\\Sdk`, ou définir `ANDROID_HOME`, sinon Gradle s'arrête sur « SDK location not found ».
 4. Compiler (Git Bash) :
 
    ```bash
