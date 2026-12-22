@@ -29,7 +29,7 @@ app.use(cors({
   origin: [...allowedOrigins],
   credentials: true,
   methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type"],
+  allowedHeaders: ["Content-Type", "Authorization"],
 }));
 app.use((request, _response, next) => {
   const isReadOnly = ["GET", "HEAD", "OPTIONS"].includes(request.method);

@@ -2,7 +2,8 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import type { AuthUser } from "@supabase/supabase-js";
+import type { AuthSession, AuthUser } from "@supabase/supabase-js";
+import { readBearerToken } from "../bearer.js";
 import { logLogin } from "../activity.js";
 import {
   createCustomerProfile,
@@ -116,8 +117,9 @@ async function migrateLegacyAccount(email: string, password: string): Promise<Au
   return authUser;
 }
 
-router.post("/login", loginLimiter, async (request, response) => {
-  const credentials = loginSchema.parse(request.body);
+/** Signs in with email and password (migrating a legacy account if needed). Shared by the web and the app. */
+async function signIn(body: unknown) {
+  const credentials = loginSchema.parse(body);
   const auth = createSupabaseAuthClient();
   let { data, error } = await auth.auth.signInWithPassword(credentials);
 
@@ -151,17 +153,60 @@ router.post("/login", loginLimiter, async (request, response) => {
     throw new HttpError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.");
   }
   const roles = await loadRoleNames(user.id);
-  setSessionCookies(response, data.session);
   await logLogin(user.id, roles);
-  response.json({
-    user: {
-      id: user.id,
-      email: user.email,
-      firstName: user.firstName,
-      lastName: user.lastName,
-      roles,
-    },
-  });
+  return {
+    session: data.session,
+    user: { id: user.id, email: user.email, firstName: user.firstName, lastName: user.lastName, roles },
+  };
+}
+
+router.post("/login", loginLimiter, async (request, response) => {
+  const { session, user } = await signIn(request.body);
+  setSessionCookies(response, session);
+  response.json({ user });
+});
+
+// ---------------------------------------------------------------------------
+// Mobile app: same sign-in, but the tokens come back in the body (no cookies).
+// ---------------------------------------------------------------------------
+function mobileTokens(session: AuthSession) {
+  return {
+    accessToken: session.access_token,
+    refreshToken: session.refresh_token,
+    expiresAt: new Date((session.expires_at ?? Math.floor(Date.now() / 1000) + session.expires_in) * 1000).toISOString(),
+  };
+}
+
+router.post("/mobile/login", loginLimiter, async (request, response) => {
+  const { session, user } = await signIn(request.body);
+  response.set("Cache-Control", "no-store");
+  response.json({ user, ...mobileTokens(session) });
+});
+
+router.post("/mobile/refresh", loginLimiter, async (request, response) => {
+  const { refreshToken } = z.object({ refreshToken: z.string().min(10).max(4096) }).parse(request.body);
+  const { data, error } = await createSupabaseAuthClient().auth.refreshSession({ refresh_token: refreshToken });
+  if (error && (error.status === undefined || error.status === 429 || error.status >= 500)) {
+    throw new HttpError(503, "SESSION_REFRESH_UNAVAILABLE", "Supabase authentication is temporarily unavailable.");
+  }
+  if (error || !data.session || !data.user) {
+    throw new HttpError(401, "INVALID_SESSION", "Your session is invalid or has expired.");
+  }
+  const user = await findAppUserByAuthId(data.user.id);
+  if (!user?.isActive) throw new HttpError(401, "INVALID_SESSION", "Your account is inactive or your session has expired.");
+  response.set("Cache-Control", "no-store");
+  response.json(mobileTokens(data.session));
+});
+
+router.post("/mobile/logout", requireUser, async (request, response) => {
+  const accessToken = readBearerToken(request.get("authorization"));
+  if (accessToken) {
+    const { error } = await supabase.auth.admin.signOut(accessToken, "local");
+    if (error && error.status !== 401 && error.status !== 404) {
+      throw new HttpError(503, "LOGOUT_UNAVAILABLE", "Could not revoke the Supabase session. Please try again.");
+    }
+  }
+  response.json({ ok: true });
 });
 
 router.post("/register", loginLimiter, async (request, response) => {

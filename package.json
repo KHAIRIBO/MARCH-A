@@ -10,7 +10,7 @@
     "dev:api": "tsx watch server/src/index.ts",
     "dev:web": "vite",
     "start": "tsx server/src/index.ts",
-    "test:server": "tsx --test server/src/promotion-pricing.test.ts server/src/csv.test.ts server/src/product-readiness.test.ts server/src/catalog-verification.test.ts server/src/wallet.test.ts server/src/payments-core.test.ts server/src/transfers-core.test.ts",
+    "test:server": "tsx --test server/src/promotion-pricing.test.ts server/src/csv.test.ts server/src/product-readiness.test.ts server/src/catalog-verification.test.ts server/src/wallet.test.ts server/src/payments-core.test.ts server/src/transfers-core.test.ts server/src/bearer.test.ts",
     "typecheck:server": "tsc -p tsconfig.server.json",
     "audit:security": "tsx server/src/security-audit.ts",
     "db:seed": "tsx server/src/seed.ts",

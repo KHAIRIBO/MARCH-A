@@ -1,7 +1,8 @@
-import type { RequestHandler, Response } from "express";
+import type { NextFunction, Request, RequestHandler, Response } from "express";
 import type { AuthSession, AuthUser } from "@supabase/supabase-js";
 import { findAppUserByAuthId, loadRoleNames } from "../auth-profile.js";
 import { config } from "../config.js";
+import { readBearerToken } from "../bearer.js";
 import { HttpError } from "../http.js";
 import { createSupabaseAuthClient } from "../supabase-auth.js";
 
@@ -48,6 +49,30 @@ export function clearSessionCookies(response: Response): void {
 }
 
 export const requireUser: RequestHandler = async (request, response, next) => {
+  // The mobile app sends a bearer token: it replaces cookies, with no refresh and no cookie writes.
+  const bearerToken = readBearerToken(request.get("authorization"));
+  if (bearerToken) {
+    let bearerUser: AuthUser | null = null;
+    try {
+      const { data, error } = await createSupabaseAuthClient().auth.getUser(bearerToken);
+      if (error && isTemporaryAuthError(error)) {
+        next(new HttpError(503, "SESSION_VALIDATION_UNAVAILABLE", "Supabase authentication is temporarily unavailable."));
+        return;
+      }
+      if (!error) bearerUser = data.user;
+    } catch (error) {
+      console.error("Supabase bearer validation failed:", error instanceof Error ? error.name : "UnknownError");
+      next(new HttpError(503, "SESSION_VALIDATION_UNAVAILABLE", "Supabase authentication is temporarily unavailable."));
+      return;
+    }
+    if (!bearerUser) {
+      next(new HttpError(401, "INVALID_SESSION", "Your session is invalid or has expired."));
+      return;
+    }
+    await attachAppUser(request, bearerUser, next, () => undefined);
+    return;
+  }
+
   const accessToken = request.cookies?.[accessCookieName] as string | undefined;
   const refreshToken = request.cookies?.[refreshCookieName] as string | undefined;
   if (!accessToken && !refreshToken) {
@@ -93,10 +118,15 @@ export const requireUser: RequestHandler = async (request, response, next) => {
     return;
   }
 
+  await attachAppUser(request, authUser, next, () => clearSessionCookies(response));
+};
+
+/** Loads the MARCHA profile of a verified Supabase user onto the request. */
+async function attachAppUser(request: Request, authUser: AuthUser, next: NextFunction, onInactive: () => void): Promise<void> {
   try {
     const user = await findAppUserByAuthId(authUser.id);
     if (!user?.isActive) {
-      clearSessionCookies(response);
+      onInactive();
       next(new HttpError(401, "INVALID_SESSION", "Your account is inactive or your session has expired."));
       return;
     }
@@ -106,7 +136,7 @@ export const requireUser: RequestHandler = async (request, response, next) => {
   } catch (error) {
     next(error);
   }
-};
+}
 
 export const requireEmployee: RequestHandler = (request, _response, next) => {
   const roles = request.roleNames ?? [];
