@@ -8,6 +8,7 @@ import { config } from "./config.js";
 import { supabase } from "./database.js";
 import { errorHandler, HttpError, notFound } from "./http.js";
 import adminRouter from "./routes/admin.js";
+import appUpdatesRouter from "./routes/app-updates.js";
 import authRouter from "./routes/auth.js";
 import catalogRouter from "./routes/catalog.js";
 import customerRouter from "./routes/customer.js";
@@ -65,6 +66,7 @@ app.use("/uploads", express.static(config.uploadDirectory, {
 app.use("/api/auth", authRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api/transfers", transfersRouter);
+app.use("/api/app", appUpdatesRouter);
 app.use("/api", catalogRouter);
 app.use("/api/suppliers", supplierRouter);
 app.use("/api/customer", customerRouter);
