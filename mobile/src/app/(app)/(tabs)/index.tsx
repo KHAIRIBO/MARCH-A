@@ -15,6 +15,7 @@ import { ErrorText } from "@/components/ui";
 import { useWallet } from "@/hooks/use-wallet";
 import { maskedAccountNumber } from "@/lib/account-number";
 import { formatTnd } from "@/lib/money";
+import { canActAsBadge } from "@/nfc/nfc";
 import { radius, spacing, usePalette } from "@/theme";
 import { UpdateBanner } from "@/updates/update-banner";
 
@@ -102,7 +103,7 @@ export default function Home() {
             </View>
             <View style={styles.tillText}>
               <Text style={[styles.tillTitle, { color: palette.text }]}>Mode caisse</Text>
-              <Text style={[styles.tillSubtitle, { color: palette.textMuted }]}>Votre téléphone sert aussi de badge NFC, même sur le site.</Text>
+              <Text style={[styles.tillSubtitle, { color: palette.textMuted }]}>{canActAsBadge() ? "Votre téléphone sert aussi de badge NFC, même sur le site." : "Encaissez avec le QR code de la caisse."}</Text>
             </View>
             <ChevronRight size={20} color={palette.textMuted} />
           </PressableScale>

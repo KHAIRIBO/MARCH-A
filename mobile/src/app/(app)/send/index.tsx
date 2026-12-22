@@ -11,13 +11,12 @@ import { NfcOffNotice } from "@/components/nfc-off-notice";
 import { QrScanner } from "@/components/qr-scanner";
 import { TapPulse } from "@/components/tap-pulse";
 import { Body, Button, Card, ErrorText, Field, Screen } from "@/components/ui";
-import { linkHosts } from "@/config";
 import { useNfcAvailability } from "@/hooks/use-nfc";
+import { useTagReader } from "@/hooks/use-tag-reader";
 import { formatAccountNumberInput, isValidAccountNumber } from "@/lib/account-number";
 import { errorMessage } from "@/lib/errors";
 import type { MarchaLink } from "@/lib/links";
 import { formatTnd } from "@/lib/money";
-import { NfcOffError, readMarchaTag } from "@/nfc/nfc";
 import type { SendMethod } from "@/send/send-state";
 import { radius, spacing, usePalette } from "@/theme";
 
@@ -45,14 +44,8 @@ export default function Send() {
     else router.push({ pathname: "/send/confirm", params: { token: link.token, method } });
   }, []);
 
-  useFocusEffect(useCallback(() => {
-    if (mode !== "tap" || availability !== "ready" || epoch === 0) return;
-    const controller = new AbortController();
-    readMarchaTag(linkHosts, controller.signal).then((link) => open(link, "nfc")).catch((reason: unknown) => {
-      if (reason instanceof NfcOffError) refresh();
-    });
-    return () => controller.abort();
-  }, [mode, availability, epoch, open, refresh])); // epoch changes when the app comes back: read again.
+  const openNfc = useCallback((link: MarchaLink) => open(link, "nfc"), [open]);
+  const reader = useTagReader({ enabled: mode === "tap" && availability === "ready", epoch, onLink: openNfc, onOff: refresh });
 
   const lookup = async () => {
     if (!isValidAccountNumber(account)) {
@@ -98,7 +91,12 @@ export default function Send() {
 
       {mode === "tap" && (
         availability === "ready"
-          ? <TapPulse label="Approchez votre téléphone" hint="Du téléphone de la personne qui reçoit." />
+          ? (reader.manual ? (
+            <>
+              <TapPulse label="Envoyer avec le NFC" hint="Appuyez sur le bouton, puis approchez le haut de l'iPhone du téléphone Android qui reçoit." />
+              <Button label="Scanner le NFC" icon={<SmartphoneNfc size={18} color={palette.onPrimary} />} onPress={reader.start} loading={reader.reading} disabled={blocked} />
+            </>
+          ) : <TapPulse label="Approchez votre téléphone" hint="Du téléphone de la personne qui reçoit." />)
           : availability && <NfcOffNotice availability={availability} fallback="utilisez son numéro de compte ou son QR code." />
       )}
 

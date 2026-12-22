@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from "expo-router";
+import { router } from "expo-router";
 import { QrCode, SmartphoneNfc } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { Header } from "@/components/header";
@@ -7,9 +7,8 @@ import { QrScanner } from "@/components/qr-scanner";
 import { TapPulse } from "@/components/tap-pulse";
 import { Body, Button, Screen } from "@/components/ui";
 import { useNfcAvailability } from "@/hooks/use-nfc";
-import { linkHosts } from "@/config";
+import { useTagReader } from "@/hooks/use-tag-reader";
 import type { MarchaLink } from "@/lib/links";
-import { NfcOffError, readMarchaTag } from "@/nfc/nfc";
 import { usePalette } from "@/theme";
 
 export default function Pay() {
@@ -24,14 +23,8 @@ export default function Pay() {
     else router.replace({ pathname: "/send/confirm", params: { token: link.token, method } });
   }, []);
 
-  useFocusEffect(useCallback(() => {
-    if (availability !== "ready" || showScanner || epoch === 0) return;
-    const controller = new AbortController();
-    readMarchaTag(linkHosts, controller.signal).then((link) => open(link, "nfc")).catch((error: unknown) => {
-      if (error instanceof NfcOffError) refresh();
-    });
-    return () => controller.abort();
-  }, [availability, showScanner, open, refresh, epoch])); // epoch changes when the app comes back: read again.
+  const openNfc = useCallback((link: MarchaLink) => open(link, "nfc"), [open]);
+  const reader = useTagReader({ enabled: availability === "ready" && !showScanner, epoch, onLink: openNfc, onOff: refresh });
 
   return (
     <Screen>
@@ -46,7 +39,12 @@ export default function Pay() {
         </>
       ) : (
         <>
-          {availability === "ready" && <TapPulse label="Approchez votre téléphone" hint="Du badge MARCHA ou du téléphone de la caisse." />}
+          {availability === "ready" && (reader.manual ? (
+            <>
+              <TapPulse label="Payer avec le NFC" hint="Appuyez sur le bouton, puis approchez le haut de l'iPhone du badge MARCHA ou du téléphone de la caisse." />
+              <Button label="Scanner le NFC" icon={<SmartphoneNfc size={18} color={palette.onPrimary} />} onPress={reader.start} loading={reader.reading} />
+            </>
+          ) : <TapPulse label="Approchez votre téléphone" hint="Du badge MARCHA ou du téléphone de la caisse." />)}
           {availability === "off" && <NfcOffNotice availability="off" fallback="scannez le QR code du vendeur." />}
           <Button label="Scanner un QR" variant="secondary" icon={<QrCode size={18} color={palette.text} />} onPress={() => setScanning(true)} />
         </>

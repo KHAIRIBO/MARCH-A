@@ -18,6 +18,22 @@ export class NfcAbortedError extends Error {
   constructor() { super("NFC reading stopped"); this.name = "NfcAbortedError"; }
 }
 
+export class NfcNotMarchaError extends Error {
+  constructor() { super("Not a MARCHA tag"); this.name = "NfcNotMarchaError"; }
+}
+
+/** iPhone: one reading sheet per tap on the button. */
+export type OnceDriver = {
+  /** Opens the system sheet and waits for a tag; rejects when the user closes the sheet or it times out. */
+  waitForTag(): Promise<{ ndefMessage?: RecordLike[] } | null>;
+  /** Shows a success line in the sheet and closes it. */
+  done(message: string): Promise<void>;
+  /** Shows an error line in the sheet and closes it. */
+  fail(message: string): Promise<void>;
+  /** Closes the sheet. Safe to call when nothing is open. */
+  cancel(): Promise<void>;
+};
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function readLinkWith(driver: TagDriver, allowedHosts: string[], signal: AbortSignal, retryMs = 400): Promise<MarchaLink> {
@@ -48,5 +64,32 @@ export async function readLinkWith(driver: TagDriver, allowedHosts: string[], si
     const url = firstUri(tag?.ndefMessage);
     const link = url ? parseMarchaLink(url, allowedHosts) : null;
     if (link) return link;
+  }
+}
+
+/** Reads one tag (iPhone). Rejects with NfcAbortedError when the sheet is closed, NfcNotMarchaError for another tag. */
+export async function readLinkOnce(driver: OnceDriver, allowedHosts: string[], signal: AbortSignal): Promise<MarchaLink> {
+  if (signal.aborted) throw new NfcAbortedError();
+  const aborted = new Promise<never>((_, reject) => {
+    signal.addEventListener("abort", () => reject(new NfcAbortedError()), { once: true });
+  });
+  aborted.catch(() => undefined);
+  try {
+    let tag: Awaited<ReturnType<OnceDriver["waitForTag"]>>;
+    try {
+      tag = await Promise.race([driver.waitForTag(), aborted]);
+    } catch {
+      throw new NfcAbortedError();
+    }
+    const url = firstUri(tag?.ndefMessage);
+    const link = url ? parseMarchaLink(url, allowedHosts) : null;
+    if (!link) {
+      await driver.fail("Ce n'est pas un badge MARCHA.").catch(() => undefined);
+      throw new NfcNotMarchaError();
+    }
+    await driver.done("Badge MARCHA lu").catch(() => undefined);
+    return link;
+  } finally {
+    await driver.cancel().catch(() => undefined);
   }
 }

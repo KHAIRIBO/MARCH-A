@@ -7,6 +7,13 @@
     "icon": "./assets/images/icon.png",
     "scheme": "marcha",
     "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "tn.marcha.wallet",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
     "android": {
       "package": "tn.marcha.wallet",
       "versionCode": 4,
@@ -43,13 +50,17 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": false
+          "faceIDPermission": "MARCHA Wallet utilise Face ID pour déverrouiller votre portefeuille."
         }
       ],
       [
         "react-native-nfc-manager",
         {
-          "nfcPermission": "MARCHA Wallet utilise le NFC pour payer et envoyer du crédit."
+          "nfcPermission": "MARCHA Wallet utilise le NFC pour payer et envoyer du crédit.",
+          "selectIdentifiers": [
+            "D2760000850101"
+          ],
+          "includeNdefEntitlement": false
         }
       ],
       "./plugins/release-signing",
@@ -83,6 +94,15 @@
                   }
                 ]
               }
+            ]
+          },
+          "ios": {
+            "fonts": [
+              "./assets/fonts/NunitoSans_400Regular.ttf",
+              "./assets/fonts/NunitoSans_600SemiBold.ttf",
+              "./assets/fonts/NunitoSans_700Bold.ttf",
+              "./assets/fonts/NunitoSans_800ExtraBold.ttf",
+              "./assets/fonts/NunitoSans_900Black.ttf"
             ]
           }
         }

@@ -1,0 +1,16 @@
+{
+  "cli": {
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://marchea-black.vercel.app"
+      }
+    }
+  },
+  "submit": {
+    "production": {}
+  }
+}

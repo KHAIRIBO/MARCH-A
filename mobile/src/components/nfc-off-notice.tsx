@@ -1,5 +1,5 @@
 import { WifiOff } from "lucide-react-native";
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { Text } from "@/components/text";
 import { Button } from "@/components/ui";
 import { openNfcSettings, type NfcAvailability } from "@/nfc/nfc";
@@ -9,11 +9,13 @@ import { radius, spacing, usePalette } from "@/theme";
 export function NfcOffNotice({ availability, fallback }: { availability: Exclude<NfcAvailability, "ready">; fallback: string }) {
   const palette = usePalette();
   const off = availability === "off";
+  // On an iPhone, "unsupported" only comes from the screens where this phone would act as the NFC tag.
+  const title = off ? "Le NFC est désactivé" : Platform.OS === "ios" ? "Un iPhone ne peut pas servir de badge NFC" : "Ce téléphone n'a pas de NFC";
   return (
     <View style={[styles.box, { backgroundColor: palette.surfaceAlt }]}>
       <View style={styles.row}>
         <WifiOff size={20} color={palette.text} />
-        <Text style={[styles.title, { color: palette.text }]}>{off ? "Le NFC est désactivé" : "Ce téléphone n'a pas de NFC"}</Text>
+        <Text style={[styles.title, { color: palette.text }]}>{title}</Text>
       </View>
       <Text style={[styles.body, { color: palette.textMuted }]}>{off ? `Activez-le dans les réglages, ou ${fallback}` : `Pas de souci : ${fallback}`}</Text>
       {off && <Button label="Activer le NFC" onPress={() => void openNfcSettings()} />}

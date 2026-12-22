@@ -1,4 +1,4 @@
-# MARCHA Wallet (Android)
+# MARCHA Wallet (Android et iPhone)
 
 L'application Android du crédit MARCHA : payer en boutique (badge NFC ou QR code), recevoir du crédit et en envoyer à un autre client (en touchant les deux téléphones, par numéro de compte ou par QR code). Elle utilise la même base Supabase que le site, en passant uniquement par l'API Express (`/api/...`). Le crédit reste virtuel : pas d'argent réel, pas de retrait.
 
@@ -90,6 +90,35 @@ Depuis la version 1.1.0 (versionCode 3), l’app demande au serveur (`GET /api/a
    La commande envoie les APK, puis `latest.json` en dernier : l’app ne voit jamais une version dont les fichiers manquent. Ajouter `--min N` force la mise à jour de toutes les versions plus anciennes que N (écran bloquant). Le serveur la donne en moins de 2 minutes ; chaque téléphone la voit à la prochaine ouverture de l’app (au plus une vérification par heure).
 
 Les versions 1 et 2 ne savent pas se mettre à jour seules : il faut installer la 1.1.0 à la main une fois. Chaque téléchargement compte dans le trafic sortant de Supabase (5 Go par mois sur l’offre gratuite, soit environ 180 mises à jour de 27 Mo).
+
+## Version iPhone
+
+La même app tourne sur iPhone (**iOS 16.4 minimum** : un iPhone 8 doit être mis à jour en iOS 16.4–16.7). Sur iPhone :
+
+- **Payer et Envoyer par NFC** : l'iPhone **lit** le NFC. On appuie sur « Scanner le NFC », iOS ouvre sa fenêtre « Prêt à scanner », puis on approche le haut de l'iPhone de l'autocollant MARCHA ou du téléphone Android de la caisse (ou de celui qui reçoit). Apple impose ce bouton.
+- **Recevoir, Mode caisse et badge NFC** : impossible sur iPhone (un iPhone ne peut pas servir de badge NFC). Ces écrans proposent le QR code.
+- **Mises à jour** : par TestFlight ou l'App Store, pas par APK.
+
+Il faut un compte **Apple Developer** (99 $/an) et un compte **Expo** (gratuit). La compilation se fait sur les serveurs d'Expo : pas besoin de Mac. Depuis le dossier `mobile/` :
+
+```bash
+npx eas-cli login                                   # compte Expo
+npx eas-cli init                                    # une seule fois : relie le projet (ajoute projectId dans app.json)
+npx eas-cli build -p ios --profile production       # demande l'identifiant Apple et le code reçu sur l'iPhone
+npx eas-cli submit -p ios --latest                  # envoie la version sur App Store Connect (TestFlight)
+```
+
+`eas build` crée lui-même le certificat et le profil avec la capacité « NFC Tag Reading ». L'adresse de l'API vient de `eas.json` (`EXPO_PUBLIC_API_URL`), car le fichier `.env` n'est pas envoyé. Le numéro de build augmente tout seul à chaque compilation.
+
+Installer sur l'iPhone : dans [App Store Connect](https://appstoreconnect.apple.com), ouvrir l'app → **TestFlight** → **Tests internes**, s'ajouter comme testeur. Installer l'app **TestFlight** sur l'iPhone, puis MARCHA Wallet depuis TestFlight. Une version TestFlight expire après 90 jours.
+
+**Essai sur iPhone**
+- [ ] Connexion, solde, historique, reçu, recharge, envoi par numéro de compte et par QR fonctionnent.
+- [ ] Les textes sont dans la police MARCHA (Nunito Sans), pas dans la police système.
+- [ ] L'employé saisit un montant sur `/employe`. Sur l'iPhone, « Payer » → « Scanner le NFC » → approcher l'autocollant de l'employé : l'écran de paiement s'ouvre avec le montant.
+- [ ] Même chose en approchant le téléphone Android de l'employé (connecté, déverrouillé).
+- [ ] Fermer la fenêtre « Prêt à scanner » : retour au bouton, sans message d'erreur. Un autre autocollant (pas MARCHA) : « Ce n'est pas un badge MARCHA. »
+- [ ] « Recevoir » et « Mode caisse » affichent « Un iPhone ne peut pas servir de badge NFC » et le QR code.
 
 ## Essai sur deux téléphones
 

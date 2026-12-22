@@ -1,13 +1,18 @@
-// Native NFC: read tags with react-native-nfc-manager (Android reader mode), emulate a tag with the local marcha-hce module.
+// Native NFC: read tags with react-native-nfc-manager (Android reader mode, iPhone reading sheet),
+// emulate a tag with the local marcha-hce module (Android only).
+import { Platform } from "react-native";
 import NfcManager, { NfcAdapter, NfcTech } from "react-native-nfc-manager";
 import { isHceSupported, setBadge, startEmulation as startHce, stopEmulation as stopHce } from "../../modules/marcha-hce";
 import type { MarchaLink } from "@/lib/links";
 import { nfcAvailability, type NfcAvailability } from "./ndef";
-import { readLinkWith, type TagDriver } from "./read-loop";
+import { readLinkOnce, readLinkWith, type OnceDriver, type TagDriver } from "./read-loop";
 import { createReaderHold } from "./reader-hold";
 
 export { nfcAvailability, type NfcAvailability } from "./ndef";
-export { NfcAbortedError, NfcOffError } from "./read-loop";
+export { NfcAbortedError, NfcNotMarchaError, NfcOffError } from "./read-loop";
+
+/** iPhone: Apple opens a reading sheet, so reading starts from a button and reads one tag. */
+export const nfcNeedsButton = Platform.OS === "ios";
 
 let started: Promise<void> | null = null;
 function ensureStarted(): Promise<void> {
@@ -27,6 +32,11 @@ export async function getNfcAvailability(): Promise<NfcAvailability> {
   } catch {
     return "unsupported";
   }
+}
+
+/** Can this phone answer NFC readers (badge, receive screen)? Android with HCE only; never an iPhone. */
+export function canActAsBadge(): boolean {
+  return isHceSupported();
 }
 
 /** Can this phone act as an NFC tag (receive screen)? */
@@ -61,6 +71,8 @@ const readerHold = createReaderHold({
  * Used by the screens that follow a read, while the badge or the other phone may still be close.
  */
 export function holdReaderMode(): () => void {
+  // An iPhone never opens a link from a tag while the app is open, and registering would show a reading sheet.
+  if (nfcNeedsButton) return () => undefined;
   return readerHold.hold();
 }
 
@@ -74,6 +86,29 @@ export async function readMarchaTag(allowedHosts: string[], signal: AbortSignal)
   } finally {
     release();
   }
+}
+
+const iosDriver: OnceDriver = {
+  async waitForTag() {
+    await NfcManager.requestTechnology(NfcTech.Ndef, { alertMessage: "Approchez le haut de l'iPhone du badge MARCHA ou du téléphone de la caisse." });
+    return NfcManager.getTag();
+  },
+  async done(message) {
+    await NfcManager.setAlertMessageIOS(message);
+    await NfcManager.invalidateSessionIOS();
+  },
+  async fail(message) {
+    await NfcManager.invalidateSessionWithErrorIOS(message);
+  },
+  async cancel() {
+    await NfcManager.cancelTechnologyRequest();
+  },
+};
+
+/** iPhone: opens the reading sheet once and resolves with the MARCHA link read. */
+export async function readMarchaTagOnce(allowedHosts: string[], signal: AbortSignal): Promise<MarchaLink> {
+  await ensureStarted();
+  return readLinkOnce(iosDriver, allowedHosts, signal);
 }
 
 export async function openNfcSettings(): Promise<void> {
