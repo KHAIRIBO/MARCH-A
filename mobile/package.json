@@ -26,6 +26,7 @@
     "expo-web-browser": "~58.1.0",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.17",
+    "lucide-react-native": "^1.95.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
