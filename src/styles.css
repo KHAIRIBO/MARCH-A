@@ -1482,3 +1482,8 @@ h1, h2, h3, p { margin-top: 0; }
 .pay-handover strong { font-size: 16px; color: #153d30; }
 .pay-handover-wait { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: #6b766d; }
 .staff-collect-manual { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+
+.receive-landing { text-align: center; display: grid; justify-items: center; gap: 14px; }
+.receive-landing h1 { font-size: 22px; margin: 0; }
+.receive-landing p { margin: 0; color: #5B6B62; line-height: 1.5; }
+.receive-landing .pay-button { display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }

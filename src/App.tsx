@@ -48,13 +48,14 @@ import PresentationDeck from "./presentation/Presentation";
 const AdminDashboard = lazy(() => import("./AdminDashboard"));
 const EmployeeDashboard = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeeDashboard })));
 const ShopTerminal = lazy(() => import("./ShopTerminal"));
+const ReceiveLanding = lazy(() => import("./ReceiveLanding").then((module) => ({ default: module.ReceiveLanding })));
 const EmployeePayPage = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.EmployeePayPage })));
 const CustomerDashboard = lazy(() => import("./CustomerDashboard"));
 const PaymentSuccessAnimation = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentSuccessAnimation })));
 const PaymentReceipt = lazy(() => import("./EmployeePayments").then((module) => ({ default: module.PaymentReceipt })));
 const lazyFallback = <div className="staff-page"><div className="pay-skeleton"><span /><span /></div></div>;
 
-type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation" | "employee" | "terminal" | "pay" | "payEmployee";
+type View = "home" | "catalog" | "promotions" | "product" | "cart" | "favorites" | "account" | "admin" | "presentation" | "employee" | "terminal" | "pay" | "payEmployee" | "receive";
 type LanguageContextValue = {
   language: Language;
   t: (text: string) => string;
@@ -134,6 +135,7 @@ function readLocation() {
   if (path === "/caisse") return { view: "terminal" as const, productId: null };
   const payPointMatch = path.match(/^\/payer\/e\/([A-Za-z0-9_-]+)$/);
   if (payPointMatch) return { view: "payEmployee" as const, productId: payPointMatch[1] };
+  if (/^\/recevoir\/[A-Za-z0-9_-]+$/.test(path)) return { view: "receive" as const, productId: null };
   const payMatch = path.match(/^\/payer\/([A-Za-z0-9_-]+)$/);
   if (payMatch) return { view: "pay" as const, productId: payMatch[1] };
   if (path === "/" || path === "/accueil") return { view: "home" as const, productId: null };
@@ -620,6 +622,7 @@ function App() {
     const payPointToken = readLocation().productId;
     if (payPointToken) return <Suspense fallback={lazyFallback}><EmployeePayPage token={payPointToken} t={t} onExit={goHome} /></Suspense>;
   }
+  if (view === "receive") return <Suspense fallback={lazyFallback}><ReceiveLanding t={t} onExit={goHome} /></Suspense>;
   if (view === "pay") {
     const payToken = readLocation().productId;
     if (payToken) return <Suspense fallback={lazyFallback}><PaymentReceipt token={payToken} t={t} onExit={goHome} /></Suspense>;

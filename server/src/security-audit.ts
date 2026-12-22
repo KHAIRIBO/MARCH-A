@@ -18,6 +18,7 @@ const fake = "00000000-audit-0000-0000-000000000000";
 const tables = [
   "User", "UserRole", "Address", "Order", "OrderItem", "Payment", "Setting",
   "WalletTransaction", "RechargeCode", "ActivityLog", "EmployeePayPoint", "PaymentRequest", "Notification",
+  "WalletTransfer", "ReceiveToken",
 ];
 
 const functions: [string, Record<string, unknown>][] = [
@@ -36,6 +37,10 @@ const functions: [string, Record<string, unknown>][] = [
   ["transition_order_status", { p_order_id: fake, p_new_status: "delivered" }],
   ["transition_order_status_with_refund", { p_order_id: fake, p_new_status: "delivered", p_actor: fake }],
   ["finance_summary", { p_from: "2026-01-01T00:00:00Z", p_to: "2026-01-02T00:00:00Z" }],
+  ["wallet_transfer", { p_sender_id: fake, p_token_hash: fake, p_amount: 1, p_method: "nfc", p_client_request_id: fake, p_note: null }],
+  ["transfer_sent_today", { p_user_id: fake }],
+  ["generate_account_number", {}],
+  ["account_number_luhn", { p_payload: "123456789" }],
 ];
 
 let failures = 0;
