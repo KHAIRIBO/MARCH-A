@@ -1,15 +1,23 @@
 package expo.modules.marchahce
 
+import android.content.Context
 import android.nfc.cardemulation.HostApduService
 import android.os.Bundle
 
 /**
- * Emulates an NFC Forum Type 4 tag holding one NDEF URI record (the receive link).
+ * Emulates an NFC Forum Type 4 tag holding one NDEF URI record: the link of the screen that emits (Receive, Mode
+ * caisse) or, otherwise, the employee’s pay badge, which is kept on disk so it is answered even in the background.
  * Readers select the NDEF application, the Capability Container (E103), then read the NDEF file (E104).
  */
 class NdefCardService : HostApduService() {
   private enum class Selected { NONE, CC, NDEF }
   private var selected = Selected.NONE
+
+  override fun onCreate() {
+    super.onCreate()
+    // Android may start this service in a fresh process (the app was closed): read the badge back.
+    loadBadge(this)
+  }
 
   override fun processCommandApdu(command: ByteArray, extras: Bundle?): ByteArray {
     val file = ndefFile ?: return FILE_NOT_FOUND
@@ -53,24 +61,62 @@ class NdefCardService : HostApduService() {
     private val WRONG_OFFSET = byteArrayOf(0x6B, 0x00)
     private val WRONG_INSTRUCTION = byteArrayOf(0x6D, 0x00)
 
-    /** NLEN (2 bytes) + NDEF message, or null when nothing is emitted. */
+    private const val PREFERENCES = "marcha_hce"
+    private const val BADGE_KEY = "badgeUrl"
+
+    /** The emitting screen’s file (NLEN + NDEF message), if any. */
     @Volatile
-    var ndefFile: ByteArray? = null
-      private set
+    private var foregroundFile: ByteArray? = null
+
+    /** The pay badge’s file, if any. */
+    @Volatile
+    private var badgeFile: ByteArray? = null
+
+    @Volatile
+    private var badgeLoaded = false
+
+    /** What readers get: the emitting screen’s link first, else the badge; null when nothing is emitted. */
+    val ndefFile: ByteArray?
+      get() = foregroundFile ?: badgeFile
+
+    val hasForeground: Boolean
+      get() = foregroundFile != null
 
     private val prefixes = listOf("", "http://www.", "https://www.", "http://", "https://")
 
-    /** Same bytes as encodeNdefUriMessage() in src/nfc/ndef.ts: one short well-known URI record. */
+    /** The link of the screen that emits (null when it closes). */
     fun setUrl(url: String?) {
-      if (url == null) {
-        ndefFile = null
-        return
-      }
+      foregroundFile = url?.let(::encode)
+    }
+
+    /** The employee’s pay link, saved so the service still answers after the app’s process is gone. */
+    fun setBadge(context: Context, url: String?) {
+      badgeFile = url?.let(::encode)
+      badgeLoaded = true
+      val editor = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit()
+      if (url == null) editor.remove(BADGE_KEY) else editor.putString(BADGE_KEY, url)
+      editor.apply()
+    }
+
+    fun hasBadge(context: Context): Boolean {
+      loadBadge(context)
+      return badgeFile != null
+    }
+
+    fun loadBadge(context: Context) {
+      if (badgeLoaded) return
+      val saved = context.applicationContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).getString(BADGE_KEY, null)
+      badgeFile = saved?.let { runCatching { encode(it) }.getOrNull() }
+      badgeLoaded = true
+    }
+
+    /** Same bytes as encodeNdefUriMessage() in src/nfc/ndef.ts: one short well-known URI record. */
+    private fun encode(url: String): ByteArray {
       val code = (prefixes.size - 1 downTo 1).firstOrNull { url.startsWith(prefixes[it]) } ?: 0
       val rest = url.substring(prefixes[code].length).toByteArray(Charsets.UTF_8)
       require(rest.size + 1 <= 255) { "URL too long for a short NDEF record" }
       val message = byteArrayOf(0xD1.toByte(), 0x01, (rest.size + 1).toByte(), 0x55, code.toByte()) + rest
-      ndefFile = byteArrayOf((message.size shr 8).toByte(), message.size.toByte()) + message
+      return byteArrayOf((message.size shr 8).toByte(), message.size.toByte()) + message
     }
 
     private fun capabilityContainer(ndefFileSize: Int): ByteArray {

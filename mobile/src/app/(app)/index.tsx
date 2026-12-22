@@ -109,7 +109,7 @@ export default function Home() {
               </View>
               <View style={styles.tillText}>
                 <Text style={[styles.tillTitle, { color: palette.text }]}>Mode caisse</Text>
-                <Text style={[styles.tillSubtitle, { color: palette.textMuted }]}>Encaisser un client par NFC</Text>
+                <Text style={[styles.tillSubtitle, { color: palette.textMuted }]}>Encaisser par NFC. Votre téléphone sert aussi de badge, même sur le site.</Text>
               </View>
               <ChevronRight size={20} color={palette.textMuted} />
             </PressableScale>

@@ -32,9 +32,16 @@ class MarchaHceModule : Module() {
       setServiceEnabled(true)
     }
 
+    /** The emitting screen closed: the pay badge, if any, answers again. */
     Function("stop") {
       NdefCardService.setUrl(null)
-      setServiceEnabled(false)
+      setServiceEnabled(NdefCardService.hasBadge(context))
+    }
+
+    /** An employee’s pay link, answered whenever no screen emits, also in the background (null removes it). */
+    Function("setBadge") { url: String? ->
+      NdefCardService.setBadge(context, url)
+      setServiceEnabled(url != null || NdefCardService.hasForeground)
     }
 
     OnDestroy {

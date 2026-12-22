@@ -1,6 +1,6 @@
 // Native NFC: read tags with react-native-nfc-manager (Android reader mode), emulate a tag with the local marcha-hce module.
 import NfcManager, { NfcAdapter, NfcTech } from "react-native-nfc-manager";
-import { isHceSupported, startEmulation as startHce, stopEmulation as stopHce } from "../../modules/marcha-hce";
+import { isHceSupported, setBadge, startEmulation as startHce, stopEmulation as stopHce } from "../../modules/marcha-hce";
 import type { MarchaLink } from "@/lib/links";
 import { nfcAvailability, type NfcAvailability } from "./ndef";
 import { readLinkWith, type TagDriver } from "./read-loop";
@@ -87,4 +87,9 @@ export async function startEmulation(url: string): Promise<void> {
 
 export async function stopEmulation(): Promise<void> {
   stopHce();
+}
+
+/** An employee phone’s pay link, answered to NFC readers even in the background (null: none). */
+export function setPayBadge(url: string | null): void {
+  if (isHceSupported()) setBadge(url);
 }

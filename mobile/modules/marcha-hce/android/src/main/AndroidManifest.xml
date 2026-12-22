@@ -3,7 +3,7 @@
   <!-- Not required: the app still installs on phones without card emulation (they use the QR code). -->
   <uses-feature android:name="android.hardware.nfc.hce" android:required="false" />
   <application>
-    <!-- Disabled until the Receive screen turns it on, so the phone only answers readers while that screen is open. -->
+    <!-- Disabled until a screen emits (Receive, Mode caisse) or an employee’s pay badge is set: otherwise the phone answers no reader. -->
     <service
       android:name="expo.modules.marchahce.NdefCardService"
       android:exported="true"
