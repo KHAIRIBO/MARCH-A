@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  receiveTokensToReplace,
   formatAccountNumber,
   generateTransferToken,
   hashTransferToken,
@@ -97,4 +98,18 @@ test("admin daily limit accepts 0 to 10 000 with at most 3 decimals", () => {
   assert.equal(parseDailyLimitTnd("250,5"), 250.5);
   assert.equal(parseDailyLimitTnd(10000), 10000);
   for (const bad of [-1, 10000.001, "1.2345", "", null, "abc"]) assert.equal(parseDailyLimitTnd(bad), null, `should refuse ${String(bad)}`);
+});
+
+test("a new receive token replaces only expired tokens and tokens asking another amount", () => {
+  const now = Date.parse("2026-12-22T10:00:00.000Z");
+  const existing = [
+    { id: "live-same", amountTnd: null, expiresAt: "2026-12-22T10:01:00.000Z" },
+    { id: "expired", amountTnd: null, expiresAt: "2026-12-22T09:59:59.000Z" },
+    { id: "live-other-amount", amountTnd: 10, expiresAt: "2026-12-22T10:01:30.000Z" },
+  ];
+  // Routine renewal (same amount): a sender who already read the live token can still use it.
+  assert.deepEqual(receiveTokensToReplace(existing, null, now), ["expired", "live-other-amount"]);
+  // The receiver asked for 10 DT: tokens without that amount stop working.
+  assert.deepEqual(receiveTokensToReplace(existing, 10, now), ["live-same", "expired"]);
+  assert.deepEqual(receiveTokensToReplace([{ id: "same-10", amountTnd: 10.0, expiresAt: "2026-12-22T10:01:00.000Z" }], 10, now), []);
 });

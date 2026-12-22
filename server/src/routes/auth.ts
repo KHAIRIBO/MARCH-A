@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
 import type { AuthSession, AuthUser } from "@supabase/supabase-js";
-import { readBearerToken } from "../bearer.js";
+import { isTemporaryAuthFailure, readBearerToken } from "../bearer.js";
 import { logLogin } from "../activity.js";
 import {
   createCustomerProfile,
@@ -194,7 +194,7 @@ const refreshLimiter = rateLimit({
 router.post("/mobile/refresh", refreshLimiter, async (request, response) => {
   const { refreshToken } = z.object({ refreshToken: z.string().min(10).max(4096) }).parse(request.body);
   const { data, error } = await createSupabaseAuthClient().auth.refreshSession({ refresh_token: refreshToken });
-  if (error && (error.status === undefined || error.status === 429 || error.status >= 500)) {
+  if (error && isTemporaryAuthFailure(error.status)) {
     throw new HttpError(503, "SESSION_REFRESH_UNAVAILABLE", "Supabase authentication is temporarily unavailable.");
   }
   if (error || !data.session || !data.user) {

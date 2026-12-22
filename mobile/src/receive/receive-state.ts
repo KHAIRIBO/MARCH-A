@@ -2,11 +2,16 @@
 import type { WalletTransaction } from "@/api/types";
 import { formatTnd } from "@/lib/money";
 
-const renewBeforeMs = 15_000;
+const minimumDelayMs = 10_000;
 
-/** Milliseconds until a fresh token is needed: 15 s before expiry, never negative. */
-export function renewDelayMs(expiresAt: string, now: number): number {
-  return Math.max(0, Date.parse(expiresAt) - now - renewBeforeMs);
+/**
+ * Milliseconds until the next token: halfway through its life. The old token stays valid until it expires,
+ * so a sender who read it just before the renewal still has at least half its life to finish.
+ * The lifetime comes from the server (expiresInMs) so a phone clock that is off does not matter.
+ */
+export function renewDelayMs(token: { expiresAt: string; expiresInMs?: number }, now: number): number {
+  const lifetime = token.expiresInMs ?? Date.parse(token.expiresAt) - now;
+  return Math.max(minimumDelayMs, Math.round(lifetime / 2));
 }
 
 /** Transfers in that appeared since the previous load; none on the first load (previousIds null). */

@@ -12,6 +12,7 @@ import { Body, Button, Card, ErrorText, Screen } from "@/components/ui";
 import { useWallet } from "@/hooks/use-wallet";
 import { errorMessage } from "@/lib/errors";
 import { formatTnd } from "@/lib/money";
+import { holdReaderMode } from "@/nfc/nfc";
 import { spacing, usePalette } from "@/theme";
 
 type PayItem = { id: string; productName: string; unit: string; quantity: number; lineTotalTnd: number };
@@ -50,6 +51,9 @@ export default function PayRequest() {
     const timer = setInterval(() => { if (!busy.current) void load(); }, 2500);
     return () => clearInterval(timer);
   }, [load, paid]));
+
+  // The badge may still be next to the phone: keep reader mode on so Android does not open the browser.
+  useFocusEffect(useCallback(() => holdReaderMode(), []));
 
   const request = point?.request ?? null;
 

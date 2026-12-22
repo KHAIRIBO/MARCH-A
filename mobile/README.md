@@ -77,7 +77,7 @@ Préparation : la migration `20261222120000_wallet_transfers.sql` est appliquée
 **Recevoir**
 - [ ] B ouvre « Recevoir » : l'animation, le QR code et son numéro de compte s'affichent.
 - [ ] Une app de lecture NFC sur A lit `https://…/recevoir/<jeton>`.
-- [ ] Au bout de 2 minutes sur l'écran, le QR code a changé.
+- [ ] Au bout d'une minute sur l'écran, le QR code a changé. Un téléphone qui avait lu l'ancien code peut encore envoyer pendant une minute.
 - [ ] Quitter l'écran (ou mettre l'app en arrière-plan) : l'app de lecture ne lit plus rien.
 - [ ] Indiquer un montant demandé : le QR code change, et l'envoi depuis A affiche ce montant sans pouvoir le modifier.
 

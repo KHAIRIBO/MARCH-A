@@ -181,7 +181,21 @@ BEGIN
   -- 1. A retried send returns the first result, without a second debit.
   SELECT * INTO existing FROM public."WalletTransfer"
   WHERE "senderUserId" = p_sender_id AND "clientRequestId" = p_client_request_id;
-  IF FOUND THEN
+
+  -- 2. The token says who receives, and possibly how much.
+  IF existing."id" IS NULL THEN
+    SELECT * INTO token FROM public."ReceiveToken" WHERE "tokenHash" = p_token_hash FOR UPDATE;
+    IF NOT FOUND THEN RAISE EXCEPTION 'TOKEN_INVALID'; END IF;
+    IF token."usedAt" IS NOT NULL THEN
+      -- A retry that arrived while the first attempt was still committing waited on the lock above.
+      -- Look again now that the first attempt is visible, and return it rather than TOKEN_USED.
+      SELECT * INTO existing FROM public."WalletTransfer"
+      WHERE "senderUserId" = p_sender_id AND "clientRequestId" = p_client_request_id;
+      IF existing."id" IS NULL THEN RAISE EXCEPTION 'TOKEN_USED'; END IF;
+    END IF;
+  END IF;
+
+  IF existing."id" IS NOT NULL THEN
     SELECT * INTO recipient FROM public."User" WHERE "id" = existing."recipientUserId";
     SELECT * INTO sender FROM public."User" WHERE "id" = p_sender_id;
     RETURN jsonb_build_object(
@@ -197,10 +211,6 @@ BEGIN
     );
   END IF;
 
-  -- 2. The token says who receives, and possibly how much.
-  SELECT * INTO token FROM public."ReceiveToken" WHERE "tokenHash" = p_token_hash FOR UPDATE;
-  IF NOT FOUND THEN RAISE EXCEPTION 'TOKEN_INVALID'; END IF;
-  IF token."usedAt" IS NOT NULL THEN RAISE EXCEPTION 'TOKEN_USED'; END IF;
   IF token."expiresAt" < now() THEN RAISE EXCEPTION 'TOKEN_EXPIRED'; END IF;
   IF token."kind" = 'lookup' AND token."issuedToUserId" IS DISTINCT FROM p_sender_id THEN RAISE EXCEPTION 'TOKEN_INVALID'; END IF;
   IF token."amountTnd" IS NOT NULL AND token."amountTnd" <> p_amount THEN RAISE EXCEPTION 'AMOUNT_MISMATCH'; END IF;

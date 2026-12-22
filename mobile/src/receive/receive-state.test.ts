@@ -7,12 +7,19 @@ const row = (id: string, type: string, amountTnd: number, counterpartName: strin
 
 describe("renewDelayMs", () => {
   const now = Date.parse("2026-12-22T10:00:00.000Z");
-  test("renews 15 seconds before the token expires", () => {
-    expect(renewDelayMs("2026-12-22T10:02:00.000Z", now)).toBe(105_000);
+  test("renews halfway through the token lifetime given by the server", () => {
+    expect(renewDelayMs({ expiresAt: "2026-12-22T10:02:00.000Z", expiresInMs: 120_000 }, now)).toBe(60_000);
   });
-  test("renews at once when less than 15 seconds are left or the token already expired", () => {
-    expect(renewDelayMs("2026-12-22T10:00:10.000Z", now)).toBe(0);
-    expect(renewDelayMs("2026-12-22T09:59:00.000Z", now)).toBe(0);
+  test("ignores a phone clock that is minutes off", () => {
+    // Clock 3 minutes fast: by the phone clock the token has already expired.
+    expect(renewDelayMs({ expiresAt: "2026-12-22T09:59:00.000Z", expiresInMs: 120_000 }, now)).toBe(60_000);
+  });
+  test("never renews more often than every 10 seconds", () => {
+    expect(renewDelayMs({ expiresAt: "2026-12-22T10:00:05.000Z", expiresInMs: 5_000 }, now)).toBe(10_000);
+    expect(renewDelayMs({ expiresAt: "2026-12-22T09:00:00.000Z" }, now)).toBe(10_000);
+  });
+  test("falls back to the clock when the server does not send the lifetime", () => {
+    expect(renewDelayMs({ expiresAt: "2026-12-22T10:02:00.000Z" }, now)).toBe(60_000);
   });
 });
 

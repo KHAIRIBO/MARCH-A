@@ -1,6 +1,6 @@
 import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams } from "expo-router";
-import { useEffect, useRef, useState } from "react";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, StyleSheet, Text } from "react-native";
 import { ApiError } from "@/api/client";
 import type { TransferMe, WalletResponse } from "@/api/types";
@@ -11,6 +11,7 @@ import { SuccessAnimation } from "@/components/success-animation";
 import { Body, Button, Card, ErrorText, Field, Screen } from "@/components/ui";
 import { errorMessage } from "@/lib/errors";
 import { formatTnd } from "@/lib/money";
+import { holdReaderMode } from "@/nfc/nfc";
 import { canSubmit, expiredMessage, isRestartCode, newDraft, type SendDraft, type SendMethod } from "@/send/send-state";
 import { spacing, usePalette } from "@/theme";
 
@@ -55,6 +56,9 @@ export default function ConfirmSend() {
     api.get<WalletResponse>("/api/customer/wallet?limit=1").then((value) => { if (!cancelled) setBalance(value.balanceTnd); }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [api, params.token, method]);
+
+  // The other phone may still be close: keep reader mode on so Android does not open the browser.
+  useFocusEffect(useCallback(() => holdReaderMode(), []));
 
   const send = async () => {
     if (!draft || !me || busy.current) return;

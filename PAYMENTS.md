@@ -88,7 +88,7 @@ L'application **MARCHA Wallet** (Android, dossier `mobile/`, voir [mobile/README
 
 **Parcours**
 - **Payer** : l'app lit le badge NFC de l'employé (ou son QR code) et ouvre le même paiement que la page `/payer/e/<jeton>` (`POST /api/pay/employee/:token/requests/:id/wallet`).
-- **Recevoir** : l'écran « Recevoir » demande un jeton (`POST /api/transfers/receive-token`) valable **2 minutes** et utilisable **une seule fois**. Le téléphone se comporte alors comme un tag NFC contenant le lien `https://<domaine>/recevoir/<jeton>`, et affiche le même lien en QR code ainsi que le numéro de compte. Le jeton est renouvelé 15 secondes avant son expiration et après chaque crédit reçu. Le téléphone ne répond au NFC que tant que cet écran est ouvert et l'app au premier plan.
+- **Recevoir** : l'écran « Recevoir » demande un jeton (`POST /api/transfers/receive-token`) valable **2 minutes** et utilisable **une seule fois**. Le téléphone se comporte alors comme un tag NFC contenant le lien `https://<domaine>/recevoir/<jeton>`, et affiche le même lien en QR code ainsi que le numéro de compte. Un nouveau jeton est émis chaque minute (à mi-vie) et après chaque crédit reçu. L'ancien reste valable jusqu'à son expiration, sauf si le montant demandé change : un expéditeur qui vient de lire le jeton a donc toujours au moins une minute pour finir l'envoi. Le téléphone ne répond au NFC que tant que cet écran est ouvert et l'app au premier plan.
 - **Envoyer** : en touchant le téléphone de celui qui reçoit, en scannant son QR code, ou en saisissant son **numéro de compte**. L'app affiche « Envoyer à Sami B. » (prénom + initiale seulement), puis le montant (bloqué si le destinataire a demandé un montant), une note facultative (80 caractères au plus) et ce qu'il reste à envoyer aujourd'hui. L'envoi demande l'empreinte ou le code du téléphone.
 - Ouvert dans un navigateur, un lien `/recevoir/<jeton>` affiche une page qui invite à installer l'app.
 
@@ -101,7 +101,7 @@ L'application **MARCHA Wallet** (Android, dossier `mobile/`, voir [mobile/README
 - Le transfert se fait dans la fonction SQL `wallet_transfer` (`SECURITY DEFINER`, accordée seulement à `service_role`). Elle verrouille les deux comptes dans un ordre fixe, vérifie le jeton, le montant, le solde et le plafond du jour, puis débite et crédite dans la même transaction. Les transferts ne sont jamais comptés comme des ventes ni comme de l'argent encaissé dans Finances.
 - Seule l'empreinte SHA-256 des jetons est stockée (table `ReceiveToken`). Un numéro de compte saisi est échangé contre un jeton à usage unique valable 2 minutes : l'app ne reçoit jamais l'identifiant du destinataire.
 - Chaque envoi porte un identifiant unique créé par l'app (`clientRequestId`). Un nouvel essai après une coupure réseau renvoie le premier résultat, sans second débit.
-- Limites : 10 recherches de numéro de compte par 15 minutes et 10 envois par minute, par compte. Les refus suspects (jeton invalide ou déjà utilisé, destinataire introuvable, envoi à soi-même) sont inscrits au Journal et comptent pour l'alerte « Activité suspecte ».
+- Limites : 10 recherches de numéro de compte par 15 minutes, 60 jetons « Recevoir » par 15 minutes et 10 envois par minute, par compte. Les refus suspects (jeton invalide ou déjà utilisé, destinataire introuvable, envoi à soi-même) sont inscrits au Journal et comptent pour l'alerte « Activité suspecte ».
 - L'app se verrouille à l'ouverture et après 5 minutes en arrière-plan. Sur un téléphone sans verrouillage d'écran, l'app ne peut rien demander de plus et le serveur reste seul juge.
 
 **Configuration (manuelle)**
@@ -113,5 +113,5 @@ L'application **MARCHA Wallet** (Android, dossier `mobile/`, voir [mobile/README
 **Limites connues**
 - **Android seulement** : iOS ne permet pas à une app de se comporter comme un tag NFC. L'écran « Recevoir » doit être ouvert, téléphone déverrouillé.
 - **Pas de notification push** : le destinataire voit le crédit arriver tant que l'écran « Recevoir » est ouvert (vérification toutes les 2,5 secondes), sinon à la prochaine ouverture de l'app ou dans ses notifications sur le site.
-- **Renouvellement du jeton** : un expéditeur qui a lu le jeton juste avant son renouvellement doit approcher à nouveau les téléphones. L'app le lui dit et propose « Recommencer ».
+- **Expiration du jeton** : un expéditeur qui met plus d'une minute entre la lecture et l'envoi peut tomber sur un jeton expiré (2 minutes au plus). L'app le lui dit et propose « Recommencer ». Changer le montant demandé annule les jetons déjà affichés.
 - **Cadre légal** : permettre aux clients de s'échanger du crédit rapproche MARCHA d'un service de paiement. Faites vérifier ce point (réglementation de la Banque centrale de Tunisie) avant une ouverture au public.

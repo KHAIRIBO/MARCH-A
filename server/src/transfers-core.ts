@@ -127,3 +127,18 @@ export function parseDailyLimitTnd(value: unknown): number | null {
   if (value === 0 || (typeof value === "string" && /^\s*0+([.,]0{1,3})?\s*$/.test(value))) return 0;
   return parseAmountTnd(value);
 }
+
+type ReceiveTokenRow = { id: string; amountTnd: number | string | null; expiresAt: string };
+
+/**
+ * Unused receive tokens a new one replaces: expired ones, and live ones asking another amount.
+ * A routine renewal (same amount) leaves the live token valid until it expires, so a sender who
+ * already read it can finish the send.
+ */
+export function receiveTokensToReplace(existing: ReceiveTokenRow[], newAmountTnd: number | null, now: number): string[] {
+  const millimes = (amount: number | string | null) => (amount === null ? null : Math.round(Number(amount) * 1000));
+  const wanted = millimes(newAmountTnd);
+  return existing
+    .filter((row) => Date.parse(row.expiresAt) <= now || millimes(row.amountTnd) !== wanted)
+    .map((row) => row.id);
+}

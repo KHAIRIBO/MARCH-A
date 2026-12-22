@@ -35,6 +35,13 @@ describe("createApi", () => {
     expect((calls[1].init.headers as Record<string, string>).Authorization).toBe("Bearer new-token");
   });
 
+  it("keeps the session when the refresh cannot reach the server (network, 429, 5xx)", async () => {
+    const { api, refresh, onLoggedOut } = setup([response(401, { error: "INVALID_SESSION" })]);
+    refresh.mockImplementationOnce(async () => { throw new ApiError(503, "SESSION_REFRESH_UNAVAILABLE", "down"); });
+    await expect(api.get("/api/customer/wallet")).rejects.toMatchObject({ code: "NETWORK" });
+    expect(onLoggedOut).not.toHaveBeenCalled();
+  });
+
   it("logs out when the refresh fails", async () => {
     const { api, onLoggedOut } = setup([response(401, { error: "INVALID_SESSION" })], false);
     await expect(api.get("/api/customer/wallet")).rejects.toMatchObject({ status: 401 });

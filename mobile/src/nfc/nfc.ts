@@ -4,6 +4,7 @@ import { isHceSupported, startEmulation as startHce, stopEmulation as stopHce } 
 import type { MarchaLink } from "@/lib/links";
 import { nfcAvailability, type NfcAvailability } from "./ndef";
 import { readLinkWith, type TagDriver } from "./read-loop";
+import { createReaderHold } from "./reader-hold";
 
 export { nfcAvailability, type NfcAvailability } from "./ndef";
 export { NfcAbortedError, NfcOffError } from "./read-loop";
@@ -46,10 +47,33 @@ const nativeDriver: TagDriver = {
   isEnabled: () => NfcManager.isEnabled(),
 };
 
+const readerHold = createReaderHold({
+  register: async () => {
+    await ensureStarted();
+    await NfcManager.registerTagEvent({ isReaderModeEnabled: true, readerModeFlags });
+  },
+  unregister: () => NfcManager.unregisterTagEvent(),
+  releaseDelayMs: 1500,
+});
+
+/**
+ * Keeps reader mode on (tags are ignored, the browser does not open) until the returned function is called.
+ * Used by the screens that follow a read, while the badge or the other phone may still be close.
+ */
+export function holdReaderMode(): () => void {
+  return readerHold.hold();
+}
+
 /** Resolves with the first MARCHA link read (badge or receiving phone); other tags are ignored. */
 export async function readMarchaTag(allowedHosts: string[], signal: AbortSignal): Promise<MarchaLink> {
   await ensureStarted();
-  return readLinkWith(nativeDriver, allowedHosts, signal);
+  const release = readerHold.hold();
+  try {
+    await readerHold.ready();
+    return await readLinkWith(nativeDriver, allowedHosts, signal);
+  } finally {
+    release();
+  }
 }
 
 export async function openNfcSettings(): Promise<void> {

@@ -51,7 +51,15 @@ export function createApi(deps: Deps): Api {
   async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
     let response = await send(method, path, body);
     if (response.status === 401) {
-      if (!(await deps.refresh())) {
+      // refresh() resolves false when the session cannot be renewed (log out), and throws when the server
+      // could not be reached (network, 429, 5xx): then the session is kept and the user can retry.
+      let renewed: boolean;
+      try {
+        renewed = await deps.refresh();
+      } catch {
+        throw new ApiError(0, "NETWORK", "Could not renew the session");
+      }
+      if (!renewed) {
         deps.onLoggedOut();
         return parse<T>(response);
       }

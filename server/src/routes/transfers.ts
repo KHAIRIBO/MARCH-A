@@ -17,6 +17,7 @@ import {
   parseAmountTnd,
   publicOrigin,
   publicReceiveUrl,
+  receiveTokensToReplace,
   remainingToday,
   shortName,
 } from "../transfers-core.js";
@@ -39,6 +40,15 @@ const lookupLimiter = rateLimit({
   standardHeaders: "draft-8",
   legacyHeaders: false,
   keyGenerator: (request) => `transfer-lookup:${request.userId ?? "anonymous"}`,
+});
+
+// The receive screen renews its token about once a minute, plus after each credit and amount change.
+const receiveTokenLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (request) => `transfer-receive-token:${request.userId ?? "anonymous"}`,
 });
 
 const sendLimiter = rateLimit({
@@ -99,17 +109,22 @@ router.get("/me", async (request, response) => {
 });
 
 // The recipient's screen (NFC / QR): one live token at a time.
-router.post("/receive-token", async (request, response) => {
+router.post("/receive-token", receiveTokenLimiter, async (request, response) => {
   const body = z.object({ amountTnd: z.union([z.number(), z.string()]).nullish() }).parse(request.body ?? {});
   let amountTnd: number | null = null;
   if (body.amountTnd !== undefined && body.amountTnd !== null && body.amountTnd !== "") {
     amountTnd = parseAmountTnd(body.amountTnd);
     if (amountTnd === null) throw new HttpError(400, "INVALID_AMOUNT", "This amount is not valid.");
   }
-  const { error: cleanupError } = await supabase.from("ReceiveToken").delete()
+  const { data: unused, error: unusedError } = await supabase.from("ReceiveToken").select("id,amountTnd,expiresAt")
     .eq("userId", request.userId).eq("kind", "receive").is("usedAt", null);
-  throwIfMigrationMissing(cleanupError);
-  if (cleanupError) throw new Error(`Could not replace transfer link: ${cleanupError.message}`);
+  throwIfMigrationMissing(unusedError);
+  if (unusedError) throw new Error(`Could not load transfer links: ${unusedError.message}`);
+  const replaced = receiveTokensToReplace(unused ?? [], amountTnd, Date.now());
+  if (replaced.length > 0) {
+    const { error: cleanupError } = await supabase.from("ReceiveToken").delete().in("id", replaced).is("usedAt", null);
+    if (cleanupError) throw new Error(`Could not replace transfer link: ${cleanupError.message}`);
+  }
 
   const token = generateTransferToken();
   const expiresAt = new Date(Date.now() + tokenLifetimeMs).toISOString();
@@ -118,7 +133,8 @@ router.post("/receive-token", async (request, response) => {
   });
   throwIfMigrationMissing(error);
   if (error) throw new Error(`Could not create transfer link: ${error.message}`);
-  response.status(201).json({ token, url: publicReceiveUrl(publicOrigin(config), token), expiresAt, amountTnd });
+  // expiresInMs lets the phone schedule the renewal without trusting its own clock.
+  response.status(201).json({ token, url: publicReceiveUrl(publicOrigin(config), token), expiresAt, expiresInMs: tokenLifetimeMs, amountTnd });
 });
 
 // The sender's phone read a token (NFC / QR): who will receive, and how much if fixed.

@@ -69,7 +69,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const api = useMemo(() => createApi({
     baseUrl: apiUrl,
     getAccess: () => tokens.access,
-    refresh: () => refresh().catch(() => false),
+    refresh,
     onLoggedOut: () => { void signOutLocally(); },
   }), [refresh, signOutLocally]);
 

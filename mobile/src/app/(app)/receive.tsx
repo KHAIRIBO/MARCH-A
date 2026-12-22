@@ -21,7 +21,7 @@ import { startEmulation, stopEmulation } from "@/nfc/nfc";
 import { incomingMessage, newIncoming, renewDelayMs } from "@/receive/receive-state";
 import { radius, spacing, usePalette } from "@/theme";
 
-type ReceiveToken = { token: string; url: string; expiresAt: string; amountTnd: number | null };
+type ReceiveToken = { token: string; url: string; expiresAt: string; expiresInMs?: number; amountTnd: number | null };
 
 export default function Receive() {
   const palette = usePalette();
@@ -41,7 +41,7 @@ export default function Receive() {
   const [renewKey, setRenewKey] = useState(0);
   const previousIds = useRef<string[] | null>(null);
 
-  // A fresh single-use token while the screen is open: renewed 15 s before it expires and after each credit received.
+  // A fresh single-use token while the screen is open: renewed halfway through its life and after each credit received.
   // The phone answers NFC readers only during this time.
   useEffect(() => {
     if (!active) return;
@@ -54,7 +54,7 @@ export default function Receive() {
         setToken(next);
         setError(null);
         await startEmulation(next.url);
-        timer = setTimeout(() => void issue(), renewDelayMs(next.expiresAt, Date.now()));
+        timer = setTimeout(() => void issue(), renewDelayMs(next, Date.now()));
       } catch (reason) {
         if (cancelled) return;
         setError(errorMessage(reason instanceof ApiError ? reason.code : undefined));
@@ -134,7 +134,7 @@ export default function Receive() {
         <View style={styles.qr} accessibilityLabel="QR code pour recevoir du crédit">
           {token ? <QRCode value={token.url} size={184} color="#17231D" backgroundColor="#FFFFFF" /> : <View style={styles.qrPlaceholder} />}
         </View>
-        <Body muted style={styles.small}>Le code change toutes les 2 minutes et ne sert qu&apos;une fois.</Body>
+        <Body muted style={styles.small}>Le code change chaque minute et ne sert qu&apos;une fois.</Body>
       </Card>
 
       <Card style={styles.accountCard}>

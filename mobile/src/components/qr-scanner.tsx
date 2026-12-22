@@ -1,4 +1,5 @@
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { useIsFocused } from "expo-router";
 import { useRef, useState } from "react";
 import { ActivityIndicator, Linking, StyleSheet, Text, View } from "react-native";
 import { Body, Button } from "@/components/ui";
@@ -9,9 +10,9 @@ import { radius, spacing, usePalette } from "@/theme";
 /** Camera that reports the first MARCHA QR code (badge or receive screen). */
 export function QrScanner({ onLink }: { onLink: (link: MarchaLink) => void }) {
   const palette = usePalette();
+  const focused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
   const [hint, setHint] = useState<string | null>(null);
-  const handled = useRef(false);
 
   if (!permission) return <ActivityIndicator color={palette.primary} />;
   if (!permission.granted) {
@@ -28,27 +29,35 @@ export function QrScanner({ onLink }: { onLink: (link: MarchaLink) => void }) {
   return (
     <View>
       <View style={[styles.frame, { borderColor: palette.border }]}>
-        <CameraView
-          style={StyleSheet.absoluteFill}
-          facing="back"
-          barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-          onBarcodeScanned={({ data }) => {
-            if (handled.current) return;
-            const link = parseMarchaLink(data, linkHosts);
-            if (!link) {
-              setHint("Ce QR code n'est pas un QR code MARCHA.");
-              return;
-            }
-            handled.current = true;
-            onLink(link);
-          }}
-        />
+        {/* The camera runs only while this screen is visible; coming back starts a fresh scan. */}
+        {focused && <LiveCamera onLink={onLink} onOtherCode={() => setHint("Ce QR code n'est pas un QR code MARCHA.")} />}
         <View style={[styles.viewfinder, { borderColor: palette.onHero }]} />
       </View>
       <Text style={[styles.hint, { color: hint ? palette.danger : palette.textMuted }]} accessibilityLiveRegion="polite">
         {hint ?? "Placez le QR code dans le cadre."}
       </Text>
     </View>
+  );
+}
+
+function LiveCamera({ onLink, onOtherCode }: { onLink: (link: MarchaLink) => void; onOtherCode: () => void }) {
+  const handled = useRef(false);
+  return (
+    <CameraView
+      style={StyleSheet.absoluteFill}
+      facing="back"
+      barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+      onBarcodeScanned={({ data }) => {
+        if (handled.current) return;
+        const link = parseMarchaLink(data, linkHosts);
+        if (!link) {
+          onOtherCode();
+          return;
+        }
+        handled.current = true;
+        onLink(link);
+      }}
+    />
   );
 }
 
