@@ -1,6 +1,6 @@
 # MARCHA — Paiements, caisse employé et crédit
 
-Ce document décrit le système de paiement : le crédit MARCHA, l'encaissement par les employés (QR code, badge NFC, espèces, carte) et le suivi financier de l'administrateur. Il complète [DOCUMENTATION.md](DOCUMENTATION.md).
+Ce document décrit le système de paiement : le crédit MARCHA, l'encaissement par les employés (QR code, badge NFC, espèces, carte) et le suivi financier de l'administrateur. Il complète [DOCUMENTATION.md](DOCUMENTATION.md). Les transferts entre clients et l'application Android sont décrits en section 7.
 
 ## 1. Les quatre types d'argent
 
@@ -47,7 +47,7 @@ Vérification : `npm run audit:security` se connecte avec la clé **publique**, 
 
 - Le badge NFC contient simplement le lien du QR code de l'employé (enregistrement URL NDEF). Il se programme **une fois**, depuis `/employe` → « Programmer mon badge NFC », avec **Chrome sur Android** (Web NFC). Les autres navigateurs, et tous les navigateurs sur iPhone, ne savent pas écrire de tag NFC depuis un site web.
 - Côté client, **la lecture** du badge ne passe pas par le site : c'est le téléphone qui lit le tag. La plupart des Android, et les iPhone XS et plus récents, ouvrent le lien quand on approche le téléphone, à condition que le NFC soit activé et l'écran déverrouillé.
-- Un site web ne peut pas faire de NFC en arrière-plan, ni de « tap to pay » entre deux téléphones, ni émuler une carte bancaire. Le QR code reste donc la méthode universelle, et le badge NFC est un raccourci.
+- Un site web ne peut pas faire de NFC en arrière-plan, ni de « tap to pay » entre deux téléphones, ni émuler une carte bancaire. Le QR code reste donc la méthode universelle, et le badge NFC est un raccourci. L'application Android (section 7) lit le badge sans ouvrir le navigateur et permet le transfert entre deux téléphones.
 - Badges conseillés : NTAG213/215/216, non verrouillés, 144 octets ou plus.
 
 **Tester** : programmez un badge avec Chrome Android, approchez un autre téléphone → la page `/payer/e/…` doit s'ouvrir. Sur ordinateur, le lien du QR code peut aussi être ouvert directement.
@@ -65,6 +65,8 @@ Les migrations s'appliquent à la main dans l'éditeur SQL de Supabase, **dans l
 
 Elles ne font qu'ajouter des éléments : aucune donnée n'est supprimée, et chaque fichier peut être rejoué sans risque. La fin du fichier 5 indique comment revenir en arrière.
 
+Pour les transferts entre clients, appliquez ensuite `20261222120000_wallet_transfers.sql` (voir section 7).
+
 Après la migration 5, vous pouvez lancer `supabase/tests/pos_payments_test.sql` dans l'éditeur SQL. Il crée ses propres comptes de test et finit par `ROLLBACK` : rien n'est conservé. Il doit afficher 11 messages « PASS ».
 
 Aucune variable d'environnement nouvelle n'est nécessaire. La clé secrète Supabase reste côté serveur uniquement : le frontend n'en contient aucune.
@@ -77,4 +79,39 @@ Aucune variable d'environnement nouvelle n'est nécessaire. La clé secrète Sup
 - **Expiration** : un montant dépassé passe à « expiré » quand quelqu'un ouvre la page de paiement. Les autres écrans l'affichent déjà comme expiré grâce à son heure limite. Il n'y a pas de tâche planifiée.
 - **Codes de recharge** : MARCHA ne connaît pas les ventes des revendeurs. Seuls les codes utilisés sont comptés.
 - **Réinitialisation du mot de passe d'un employé** : l'administrateur choisit un nouveau mot de passe et le communique lui-même. Aucun e-mail n'est envoyé.
+- **Transferts et app Android** : voir les limites en fin de section 7.
 - **Tests** : les tests automatiques couvrent la logique pure (dates de Tunis, erreurs, seuil d'alerte, codes) et l'audit de sécurité en lecture. Les règles d'argent sont testées par le script SQL ci-dessus, à lancer à la main. Il n'y a pas de test de bout en bout dans un navigateur.
+
+## 7. Transferts entre clients et app Android
+
+L'application **MARCHA Wallet** (Android, dossier `mobile/`, voir [mobile/README.md](mobile/README.md)) permet de payer en boutique, de recevoir du crédit et d'en envoyer à un autre client. Elle utilise la même base et la même API que le site. Le crédit transféré reste virtuel : pas de retrait, pas de passerelle de paiement.
+
+**Parcours**
+- **Payer** : l'app lit le badge NFC de l'employé (ou son QR code) et ouvre le même paiement que la page `/payer/e/<jeton>` (`POST /api/pay/employee/:token/requests/:id/wallet`).
+- **Recevoir** : l'écran « Recevoir » demande un jeton (`POST /api/transfers/receive-token`) valable **2 minutes** et utilisable **une seule fois**. Le téléphone se comporte alors comme un tag NFC contenant le lien `https://<domaine>/recevoir/<jeton>`, et affiche le même lien en QR code ainsi que le numéro de compte. Le jeton est renouvelé 15 secondes avant son expiration et après chaque crédit reçu. Le téléphone ne répond au NFC que tant que cet écran est ouvert et l'app au premier plan.
+- **Envoyer** : en touchant le téléphone de celui qui reçoit, en scannant son QR code, ou en saisissant son **numéro de compte**. L'app affiche « Envoyer à Sami B. » (prénom + initiale seulement), puis le montant (bloqué si le destinataire a demandé un montant), une note facultative (80 caractères au plus) et ce qu'il reste à envoyer aujourd'hui. L'envoi demande l'empreinte ou le code du téléphone.
+- Ouvert dans un navigateur, un lien `/recevoir/<jeton>` affiche une page qui invite à installer l'app.
+
+**Numéro de compte** : 10 chiffres, affichés `XXXX XXXX XX`. Le premier chiffre n'est jamais 0 et le dernier est une clé de Luhn, qui détecte une faute de frappe avant tout appel au serveur. Il est créé automatiquement pour chaque compte (trigger SQL) et ne change jamais. Le client le voit dans l'app (Profil, Recevoir) et sur le site (Mon compte → Mon crédit MARCHA). L'administrateur le voit dans la liste des clients, où la recherche accepte aussi ce numéro.
+
+**Plafond d'envoi** : **100 DT par jour** par défaut (jour calendaire de Tunis). L'administrateur le change client par client (Clients → « Plafond d'envoi / jour »), de 0 à 10 000 DT. **0 bloque les envois.** C'est un total par jour : un seul envoi ne peut donc pas dépasser le plafond non plus. Si l'administrateur baisse le plafond sous ce qui a déjà été envoyé ce jour-là, le reste affiché est 0 et les envois sont refusés. Chaque changement de plafond est inscrit au Journal.
+
+**Sécurité**
+- L'app s'authentifie avec `Authorization: Bearer <jeton d'accès Supabase>` (`POST /api/auth/mobile/login`, `/mobile/refresh`, `/mobile/logout`). Le site garde ses cookies, rien ne change pour lui. L'identité de l'expéditeur vient toujours de la session vérifiée.
+- Le transfert se fait dans la fonction SQL `wallet_transfer` (`SECURITY DEFINER`, accordée seulement à `service_role`). Elle verrouille les deux comptes dans un ordre fixe, vérifie le jeton, le montant, le solde et le plafond du jour, puis débite et crédite dans la même transaction. Les transferts ne sont jamais comptés comme des ventes ni comme de l'argent encaissé dans Finances.
+- Seule l'empreinte SHA-256 des jetons est stockée (table `ReceiveToken`). Un numéro de compte saisi est échangé contre un jeton à usage unique valable 2 minutes : l'app ne reçoit jamais l'identifiant du destinataire.
+- Chaque envoi porte un identifiant unique créé par l'app (`clientRequestId`). Un nouvel essai après une coupure réseau renvoie le premier résultat, sans second débit.
+- Limites : 10 recherches de numéro de compte par 15 minutes et 10 envois par minute, par compte. Les refus suspects (jeton invalide ou déjà utilisé, destinataire introuvable, envoi à soi-même) sont inscrits au Journal et comptent pour l'alerte « Activité suspecte ».
+- L'app se verrouille à l'ouverture et après 5 minutes en arrière-plan. Sur un téléphone sans verrouillage d'écran, l'app ne peut rien demander de plus et le serveur reste seul juge.
+
+**Configuration (manuelle)**
+1. Appliquer `supabase/migrations/20261222120000_wallet_transfers.sql` dans l'éditeur SQL de Supabase, après les migrations précédentes. Elle ne fait qu'ajouter des éléments, peut être rejouée sans risque, et sa fin indique comment revenir en arrière. Tant qu'elle n'est pas appliquée, les routes `/api/transfers` répondent `503 TRANSFER_MIGRATION_REQUIRED` et le reste du site fonctionne comme avant.
+2. Lancer `supabase/tests/wallet_transfer_test.sql` dans l'éditeur SQL. Il crée ses propres comptes et finit par `ROLLBACK`. Il doit afficher **14 messages « PASS »**.
+3. Vérifier que `CLIENT_ORIGIN` contient le domaine public du site : les liens NFC et QR de l'écran « Recevoir » en dépendent.
+4. `npm run audit:security` vérifie aussi les nouvelles tables et fonctions.
+
+**Limites connues**
+- **Android seulement** : iOS ne permet pas à une app de se comporter comme un tag NFC. L'écran « Recevoir » doit être ouvert, téléphone déverrouillé.
+- **Pas de notification push** : le destinataire voit le crédit arriver tant que l'écran « Recevoir » est ouvert (vérification toutes les 2,5 secondes), sinon à la prochaine ouverture de l'app ou dans ses notifications sur le site.
+- **Renouvellement du jeton** : un expéditeur qui a lu le jeton juste avant son renouvellement doit approcher à nouveau les téléphones. L'app le lui dit et propose « Recommencer ».
+- **Cadre légal** : permettre aux clients de s'échanger du crédit rapproche MARCHA d'un service de paiement. Faites vérifier ce point (réglementation de la Banque centrale de Tunisie) avant une ouverture au public.

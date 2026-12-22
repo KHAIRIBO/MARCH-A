@@ -1,6 +1,6 @@
 # MARCHA — Documentation technique
 
-Documentation de l'architecture et du fonctionnement complet du site. Pour l'installation et le déploiement, voir [README.md](README.md). Pour le crédit, la caisse employé (QR / NFC) et les finances, voir [PAYMENTS.md](PAYMENTS.md).
+Documentation de l'architecture et du fonctionnement complet du site. Pour l'installation et le déploiement, voir [README.md](README.md). Pour le crédit, la caisse employé (QR / NFC) et les finances, voir [PAYMENTS.md](PAYMENTS.md). L'application Android MARCHA Wallet (payer, recevoir et envoyer du crédit, NFC) est dans `mobile/` : voir [mobile/README.md](mobile/README.md) et la section 7 de PAYMENTS.md.
 
 MARCHA (anciennement « MARCHÉO ») est une marketplace alimentaire/épicerie en ligne pour le Grand Tunis. Le dépôt contient à la fois le frontend et le backend.
 
@@ -24,6 +24,7 @@ francais/
 ├── api/handler.ts          # Point d'entrée Vercel : encapsule l'app Express
 ├── data/                   # CSV source du catalogue (102 produits tunisiens + sources de prix)
 ├── dist/                   # Build Vite (frontend statique)
+├── mobile/                 # App Android MARCHA Wallet (Expo / React Native, voir mobile/README.md)
 ├── public/                 # Assets statiques (images, favicons, logo)
 ├── server/src/             # Code source de l'API (voir section 5)
 ├── src/                    # Code source du frontend React (voir section 3)
@@ -150,6 +151,7 @@ Base locale : `http://localhost:4000` (proxée par Vite en dev). En production, 
 | `/api/*` (catégories, produits, zones) | `catalog.ts` | Public |
 | `/api/suppliers/*` | `suppliers.ts` | Public (formulaire de candidature) |
 | `/api/customer/*` | `customer.ts` | Client connecté |
+| `/api/transfers/*` | `transfers.ts` | Client connecté (transferts de crédit, jetons « Recevoir », recherche par numéro de compte) |
 | `/api/promotions` | `promotions.ts` | Public (lecture) |
 | `/api/admin/promotions/*`, `/api/admin/*` | `promotions.ts`, `admin.ts` | Admin uniquement |
 
@@ -167,6 +169,7 @@ Toutes les erreurs passent par un gestionnaire central (`http.ts`) qui renvoie `
 
 - Fournisseur d'identité : **Supabase Auth** (email + mot de passe)
 - Transport de session : cookies `httpOnly`, `sameSite=strict` (`marcheo_access` + `marcheo_refresh`), pas de token Bearer côté frontend
+- App Android : en-tête `Authorization: Bearer` (routes `/api/auth/mobile/login`, `/mobile/refresh`, `/mobile/logout`). `requireUser` le lit en priorité, sans rafraîchir la session ni écrire de cookie ; l'app rafraîchit elle-même son jeton
 - `requireUser` — vérifie le token, le rafraîchit si besoin, résout le compte interne `User` et ses rôles
 - `requireAdmin` — exige le rôle `admin`
 - **Migration des anciens comptes** : les comptes créés avant Supabase Auth (mot de passe `bcrypt`) sont automatiquement migrés à la première connexion réussie après la migration SQL correspondante

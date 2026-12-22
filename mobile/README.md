@@ -1,3 +1,96 @@
 # MARCHA Wallet (Android)
 
-Application Android du crédit MARCHA. Voir la section complète en fin de projet (installation, build, tests sur téléphone).
+L'application Android du crédit MARCHA : payer en boutique (badge NFC ou QR code), recevoir du crédit et en envoyer à un autre client (en touchant les deux téléphones, par numéro de compte ou par QR code). Elle utilise la même base Supabase que le site, en passant uniquement par l'API Express (`/api/...`). Le crédit reste virtuel : pas d'argent réel, pas de retrait.
+
+Règles métier, sécurité et migration : voir [PAYMENTS.md](../PAYMENTS.md), section 7.
+
+## Stack
+
+- Expo SDK 58, React Native 0.88 (nouvelle architecture), expo-router (écrans dans `src/app/`), TypeScript.
+- Lecture NFC : `react-native-nfc-manager`, en mode lecteur Android (le navigateur ne s'ouvre pas quand l'app lit un badge).
+- Émulation NFC (écran « Recevoir ») : module Expo local [`modules/marcha-hce`](modules/marcha-hce). Un `HostApduService` en Kotlin se fait passer pour un tag NFC Forum Type 4 qui contient un seul enregistrement URI : le lien `/recevoir/<jeton>`. Le service n'est actif que pendant que l'écran « Recevoir » est ouvert et que l'app est au premier plan.
+- Session : jeton d'accès en mémoire, jeton de rafraîchissement dans `expo-secure-store`. L'app s'authentifie avec `Authorization: Bearer` (le site garde ses cookies).
+- Verrouillage : empreinte ou code du téléphone à l'ouverture, après 5 minutes en arrière-plan, et avant chaque paiement ou envoi.
+
+## Installation
+
+```bash
+cd mobile
+npm install
+cp .env.example .env
+```
+
+Dans `.env` :
+
+| Variable | Rôle |
+|---|---|
+| `EXPO_PUBLIC_API_URL` | Adresse du serveur MARCHA, par exemple `https://votre-domaine.tn`. Par défaut `http://10.0.2.2:4000`, c'est-à-dire l'API locale vue depuis l'émulateur Android. |
+| `EXPO_PUBLIC_LINK_HOSTS` | Autres domaines acceptés dans les liens NFC et QR, séparés par des virgules. Le domaine de `EXPO_PUBLIC_API_URL` est toujours accepté. |
+
+Côté serveur, `CLIENT_ORIGIN` doit être le domaine public du site : c'est lui qui forme les liens `/recevoir/<jeton>` émis par NFC et affichés en QR.
+
+## Développement
+
+Le NFC demande du code natif : Expo Go ne suffit pas, il faut une « development build ».
+
+```bash
+npm run android        # expo run:android : compile et installe sur le téléphone branché en USB
+npm start              # relance seulement le serveur Metro
+```
+
+Vérifications (les mêmes que celles lancées après chaque tâche) :
+
+```bash
+npx jest               # logique pure : montants, numéros de compte, liens, NFC, envoi, réception
+npx tsc --noEmit
+npx expo lint
+```
+
+Un émulateur Android n'a pas de NFC : il ne sert qu'à vérifier les écrans. Les essais NFC se font sur deux vrais téléphones.
+
+## Version de production (APK)
+
+1. Choisir comment signer l'APK. Soit EAS Build (compte Expo, clé gérée par Expo) : `eas build -p android --profile preview`. Soit une clé locale (`keytool`) gardée hors du dépôt, puis `npx expo prebuild -p android` et `cd android && ./gradlew assembleRelease`. **Gardez la clé et ses mots de passe en lieu sûr : sans elle, aucune mise à jour de l'app n'est possible.**
+2. Relever l'empreinte SHA-256 de la clé (`keytool -list -v -keystore …`, ou `eas credentials`).
+3. Remplir `public/.well-known/assetlinks.json` (package `tn.marcha.wallet` + empreinte) et ajouter dans `app.json` les intent filters `autoVerify` pour `https://<domaine>/payer/e/*` et `https://<domaine>/recevoir/*`. Ainsi, un badge touché avec l'app fermée ouvre l'app plutôt que le site.
+4. Copier l'APK dans `public/app/marcha-wallet.apk` (le lien de téléchargement de la page `/recevoir`). Au-delà d'environ 50 Mo, hébergez-le ailleurs et changez ce lien.
+
+## Essai sur deux téléphones
+
+Préparation : la migration `20261222120000_wallet_transfers.sql` est appliquée, puis le test `supabase/tests/wallet_transfer_test.sql` affiche 14 « PASS ». On a deux comptes clients A et B avec du crédit, un employé avec son badge NFC programmé, et deux téléphones Android avec NFC et l'app installée.
+
+**Connexion et accueil**
+- [ ] Se connecter avec A. Fermer l'app, la rouvrir : l'empreinte (ou le code) est demandée.
+- [ ] L'accueil montre le solde, l'œil le masque, et le choix est conservé après redémarrage.
+- [ ] L'historique se charge, « Charger plus » affiche la suite, et un reçu s'ouvre.
+- [ ] Recharger avec un code : le solde augmente.
+- [ ] Le profil montre le numéro de compte (`XXXX XXXX XX`). Copier et Partager fonctionnent.
+- [ ] Lancer l'app en mode avion : l'écran « Pas de connexion » s'affiche, et « Réessayer » repart quand le réseau revient.
+
+**Payer en boutique**
+- [ ] L'employé saisit un montant sur `/employe`. A ouvre « Payer » et approche le téléphone du badge : l'écran de paiement s'ouvre dans l'app, **le navigateur ne s'ouvre pas**. Il montre le montant, les articles et le prénom de l'employé.
+- [ ] « Payer » demande l'empreinte, puis l'animation de réussite et la vibration apparaissent. L'employé voit le paiement, et « Voir le reçu » ouvre le bon reçu.
+- [ ] Même chose avec « Scanner un QR » sur le QR code de l'employé.
+- [ ] Ouvrir « Payer » avant que l'employé ait saisi le montant : « En attente du montant… », puis le montant apparaît tout seul.
+- [ ] Couper le NFC du téléphone : « Le NFC est désactivé » s'affiche, avec un bouton vers les réglages. Le réactiver puis revenir dans l'app : la lecture reprend.
+
+**Recevoir**
+- [ ] B ouvre « Recevoir » : l'animation, le QR code et son numéro de compte s'affichent.
+- [ ] Une app de lecture NFC sur A lit `https://…/recevoir/<jeton>`.
+- [ ] Au bout de 2 minutes sur l'écran, le QR code a changé.
+- [ ] Quitter l'écran (ou mettre l'app en arrière-plan) : l'app de lecture ne lit plus rien.
+- [ ] Indiquer un montant demandé : le QR code change, et l'envoi depuis A affiche ce montant sans pouvoir le modifier.
+
+**Envoyer**
+- [ ] A ouvre « Envoyer » → « Toucher » et approche son téléphone de celui de B (écran « Recevoir ») : « Envoyer à B. » apparaît. Envoyer 5 DT avec l'empreinte. A voit la réussite. B voit « +5,000 DT de A. » avec une vibration, sans rien toucher.
+- [ ] Même chose par « N° de compte » : un numéro avec un chiffre faux est refusé avant tout appel au serveur.
+- [ ] Même chose par « Scanner un QR ».
+- [ ] Mode avion juste après avoir appuyé sur « Envoyer », puis réseau rétabli et « Réessayer » : **un seul débit** chez A, un seul crédit chez B.
+- [ ] Attendre plus de 2 minutes sur l'écran de confirmation, puis envoyer : « La demande a expiré, approchez à nouveau les téléphones », un bouton « Recommencer », et aucun débit.
+- [ ] Montant « 10,5 » : 10,500 DT sont envoyés. « 10.5555 », « -3 » ou un champ vide sont refusés sans appel au serveur.
+- [ ] Dans l'admin, baisser le plafond de A sous ce qu'il a déjà envoyé aujourd'hui : « Il vous reste 0,000 DT » (jamais négatif), et l'envoi est refusé. Plafond à 0 : envois bloqués.
+- [ ] S'envoyer à soi-même (son propre QR code ou numéro) est refusé.
+
+**Liens ouverts de l'extérieur** (une fois les App Links configurés)
+- [ ] App installée mais fermée : toucher le badge de l'employé ouvre directement l'app sur l'écran de paiement.
+- [ ] Téléphone sans l'app : le même badge ouvre le site.
