@@ -8,6 +8,8 @@ import {
   luhnCheckDigit,
   matchTransferError,
   publicOrigin,
+  transferCounterpartId,
+  transferDescription,
   publicReceiveUrl,
   normalizeAccountNumber,
   parseAmountTnd,
@@ -76,4 +78,13 @@ test("receive links use the public site origin", () => {
   assert.equal(publicOrigin({ CLIENT_ORIGIN: "http://localhost:5173", VERCEL_PROJECT_PRODUCTION_URL: "marcha.vercel.app", isProduction: true }), "https://marcha.vercel.app");
   assert.equal(publicOrigin({ CLIENT_ORIGIN: "http://localhost:5173", VERCEL_PROJECT_PRODUCTION_URL: "marcha.vercel.app", isProduction: false }), "http://localhost:5173");
   assert.equal(publicOrigin({ CLIENT_ORIGIN: "https://marcha.tn", isProduction: true }), "https://marcha.tn");
+});
+
+test("transfer history shows the other person", () => {
+  const transfer = { senderUserId: "a", recipientUserId: "b" };
+  assert.equal(transferCounterpartId(transfer, "a"), "b");
+  assert.equal(transferCounterpartId(transfer, "b"), "a");
+  assert.equal(transferDescription("transfer_out", "Sami B.", "Merci"), "à Sami B. · Merci");
+  assert.equal(transferDescription("transfer_in", "Karim T.", null), "de Karim T.");
+  assert.equal(transferDescription("transfer_in", null, null), null);
 });

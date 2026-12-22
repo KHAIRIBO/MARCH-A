@@ -8,6 +8,8 @@ import { HttpError } from "../http.js";
 import { requireUser } from "../middleware/auth.js";
 import { notify } from "../notifications.js";
 import { walletTransactionReceipt } from "../receipts.js";
+import { transferDetails } from "../transfer-history.js";
+import { transferDescription } from "../transfers-core.js";
 import { hashRechargeCode, isWellFormedRechargeCode } from "../wallet.js";
 
 const router = Router();
@@ -137,24 +139,42 @@ const walletQuery = z.object({
 
 router.get("/wallet", async (request, response) => {
   const { before, limit } = walletQuery.parse(request.query);
-  let transactionQuery = supabase.from("WalletTransaction").select("id,type,amountTnd,balanceAfterTnd,reference,createdAt")
-    .eq("userId", request.userId).order("createdAt", { ascending: false }).limit(limit);
-  if (before) transactionQuery = transactionQuery.lt("createdAt", before);
-  const [{ data: user, error: userError }, { data: transactions, error: transactionError }] = await Promise.all([
-    supabase.from("User").select("walletBalanceTnd").eq("id", request.userId).maybeSingle(),
-    transactionQuery,
+  // Before migration 20261222120000 there is no transferId / accountNumber: fall back to the older columns.
+  const loadTransactions = (columns: string) => {
+    let query = supabase.from("WalletTransaction").select(columns)
+      .eq("userId", request.userId).order("createdAt", { ascending: false }).limit(limit);
+    if (before) query = query.lt("createdAt", before);
+    return query;
+  };
+  const loadUser = (columns: string) => supabase.from("User").select(columns).eq("id", request.userId).maybeSingle();
+  const baseColumns = "id,type,amountTnd,balanceAfterTnd,reference,createdAt";
+  let [userResult, transactionResult] = await Promise.all([
+    loadUser("walletBalanceTnd,accountNumber"),
+    loadTransactions(`${baseColumns},transferId`),
   ]);
-  if (userError) throw new Error(`Could not load credit: ${userError.message}`);
-  if (transactionError) throw new Error(`Could not load credit history: ${transactionError.message}`);
-  const rows = transactions ?? [];
+  if (userResult.error && /accountNumber/.test(userResult.error.message)) userResult = await loadUser("walletBalanceTnd");
+  if (transactionResult.error && /transferId/.test(transactionResult.error.message)) transactionResult = await loadTransactions(baseColumns);
+  if (userResult.error) throw new Error(`Could not load credit: ${userResult.error.message}`);
+  if (transactionResult.error) throw new Error(`Could not load credit history: ${transactionResult.error.message}`);
+  const user = userResult.data as unknown as { walletBalanceTnd: number; accountNumber?: string } | null;
+  const rows = (transactionResult.data ?? []) as unknown as {
+    id: string; type: string; amountTnd: number; balanceAfterTnd: number; reference: string | null; createdAt: string; transferId?: string | null;
+  }[];
+  const transfers = await transferDetails(rows.map((row) => row.transferId), request.userId as string);
   response.set("Cache-Control", "no-store");
   response.json({
     balanceTnd: Number(user?.walletBalanceTnd ?? 0),
-    transactions: rows.map((transaction) => ({
-      ...transaction,
-      amountTnd: Number(transaction.amountTnd),
-      balanceAfterTnd: Number(transaction.balanceAfterTnd),
-    })),
+    accountNumber: user?.accountNumber ?? null,
+    transactions: rows.map(({ transferId, ...transaction }) => {
+      const transfer = transferId ? transfers.get(transferId) : undefined;
+      return {
+        ...transaction,
+        amountTnd: Number(transaction.amountTnd),
+        balanceAfterTnd: Number(transaction.balanceAfterTnd),
+        counterpartName: transfer?.counterpartName ?? null,
+        description: transfer ? transferDescription(transaction.type, transfer.counterpartName, transfer.note) : null,
+      };
+    }),
     nextBefore: rows.length === limit ? rows[rows.length - 1].createdAt : null,
   });
 });

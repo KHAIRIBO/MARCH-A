@@ -123,6 +123,8 @@
 .cd-wallet-balance { display: grid; gap: 4px; }
 .cd-wallet-balance strong { font: 600 clamp(30px, 6vw, 40px)/1.1 var(--serif, sans-serif); letter-spacing: -.02em; direction: ltr; unicode-bidi: isolate; }
 [dir="rtl"] .cd-wallet-balance strong { text-align: end; justify-self: start; }
+.cd-wallet-account { font-size: 13px; opacity: .85; letter-spacing: .02em; }
+.cd-wallet-account b { font-weight: 600; font-variant-numeric: tabular-nums; }
 .cd-wallet-balance > span { font-size: 13px; opacity: .8; }
 .cd-wallet-balance strong.is-shown { animation: cd-reveal .5s ease both; }
 .cd-wallet-balance strong.is-hidden { letter-spacing: .08em; opacity: .9; }

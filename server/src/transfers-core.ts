@@ -109,3 +109,15 @@ export function publicOrigin(config: OriginConfig): string {
 export function publicReceiveUrl(origin: string, token: string): string {
   return `${origin.replace(/\/$/, "")}/recevoir/${token}`;
 }
+
+/** In a transfer, the id of the person who is not userId. */
+export function transferCounterpartId(transfer: { senderUserId: string; recipientUserId: string }, userId: string): string {
+  return transfer.senderUserId === userId ? transfer.recipientUserId : transfer.senderUserId;
+}
+
+/** "à Sami B. · Merci" / "de Karim T.", shown in history and on receipts. */
+export function transferDescription(type: string, counterpartName: string | null, note: string | null): string | null {
+  if (!counterpartName) return null;
+  const who = `${type === "transfer_out" ? "à" : "de"} ${counterpartName}`;
+  return note ? `${who} · ${note}` : who;
+}

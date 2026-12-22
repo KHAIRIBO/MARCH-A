@@ -1,5 +1,7 @@
 import { supabase } from "./database.js";
 import { receiptReference } from "./payments-core.js";
+import { transferDetails } from "./transfer-history.js";
+import { transferDescription } from "./transfers-core.js";
 
 // Receipts show amounts, items, the employee's and payer's first names, and the method.
 // Never an address, phone number, email or full name.
@@ -119,6 +121,8 @@ const walletTitles: Record<string, string> = {
   order_refund: "Remboursement de commande",
   pos_payment: "Paiement QR / NFC",
   pos_refund: "Remboursement QR / NFC",
+  transfer_in: "Crédit reçu",
+  transfer_out: "Crédit envoyé",
 };
 
 /** Receipt of one wallet movement, for the customer who owns it. */
@@ -144,6 +148,11 @@ export async function walletTransactionReceipt(id: string, userId: string): Prom
     refundedAt: null,
     items: [],
   };
+
+  if (row.transferId) {
+    const transfer = (await transferDetails([row.transferId], userId)).get(row.transferId);
+    return { ...base, description: transferDescription(row.type, transfer?.counterpartName ?? null, transfer?.note ?? null) };
+  }
 
   // Payments made with the employee's QR code also show who served the customer.
   if (row.paymentRequestId) {

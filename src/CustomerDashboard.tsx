@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
-  ArrowRight, Bell, CalendarDays, Check, CheckCheck, ChevronDown, Eye, EyeOff, Gift, KeyRound,
+  ArrowDownLeft, ArrowRight, ArrowUpRight, Bell, CalendarDays, Check, CheckCheck, ChevronDown, Eye, EyeOff, Gift, KeyRound,
   LayoutDashboard, LogOut, MapPin, Package, PackageOpen, Pencil, Plus, QrCode, ReceiptText,
   RotateCcw, Settings, ShieldCheck, ShoppingBag, Ticket, Trash2, UserRound, Wallet,
 } from "lucide-react";
@@ -40,7 +40,10 @@ const tabs: { id: Tab; label: string; icon: typeof Wallet }[] = [
   { id: "settings", label: "Paramètres", icon: Settings },
 ];
 
-type WalletTransaction = { id: string; type: string; amountTnd: number; balanceAfterTnd: number; reference: string | null; createdAt: string };
+type WalletTransaction = { id: string; type: string; amountTnd: number; balanceAfterTnd: number; reference: string | null; createdAt: string; counterpartName?: string | null; description?: string | null };
+
+/** "4821739010" → "4821 7390 10". */
+const formatAccountNumber = (value: string) => `${value.slice(0, 4)} ${value.slice(4, 8)} ${value.slice(8)}`;
 type OrderItem = { id: string; productName: string; quantity: number; unit?: string | null; lineTotalTnd: number; imageUrl?: string | null };
 type Order = {
   id: string; orderNumber: string; status: string; totalTnd: number; subtotalTnd: number; deliveryFeeTnd: number;
@@ -57,6 +60,8 @@ const walletTypes: Record<string, { label: string; group: "deposit" | "payment" 
   pos_payment: { label: "Paiement QR / NFC", group: "payment", icon: QrCode },
   order_refund: { label: "Remboursement", group: "refund", icon: RotateCcw },
   pos_refund: { label: "Remboursement QR / NFC", group: "refund", icon: RotateCcw },
+  transfer_in: { label: "Crédit reçu", group: "deposit", icon: ArrowDownLeft },
+  transfer_out: { label: "Crédit envoyé", group: "payment", icon: ArrowUpRight },
 };
 const walletFilters = [
   { id: "all", label: "Toutes" },
@@ -104,6 +109,7 @@ export default function CustomerDashboard({ t, language, user, onUserChange, onL
 
   // ---- Wallet (one request, shared by the overview and the wallet tab) ----
   const [balance, setBalance] = useState<number | null>(null);
+  const [accountNumber, setAccountNumber] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<WalletTransaction[]>([]);
   const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [walletLoading, setWalletLoading] = useState(true);
@@ -113,8 +119,9 @@ export default function CustomerDashboard({ t, language, user, onUserChange, onL
     try {
       const params = new URLSearchParams({ limit: "15" });
       if (before) params.set("before", before);
-      const result = await apiRequest<{ balanceTnd: number; transactions: WalletTransaction[]; nextBefore?: string | null }>(`/api/customer/wallet?${params}`);
+      const result = await apiRequest<{ balanceTnd: number; accountNumber?: string | null; transactions: WalletTransaction[]; nextBefore?: string | null }>(`/api/customer/wallet?${params}`);
       setBalance(result.balanceTnd);
+      setAccountNumber(result.accountNumber ?? null);
       setTransactions((current) => before ? [...current, ...result.transactions] : result.transactions);
       setNextBefore(result.nextBefore ?? null);
       setWalletError("");
@@ -216,7 +223,7 @@ export default function CustomerDashboard({ t, language, user, onUserChange, onL
           {tab === "overview" && (
             <div className="cd-overview">
               <div className="cd-col">
-                <WalletCard t={t} money={money} date={date} balance={balance} loading={walletLoading} error={walletError} transactions={transactions}
+                <WalletCard t={t} money={money} date={date} balance={balance} accountNumber={accountNumber} loading={walletLoading} error={walletError} transactions={transactions}
                   onRecharge={openRecharge} onHistory={() => setTab("wallet")} />
                 <div className="cd-stats cd-enter">
                   <Stat label={t("Commandes")} value={ordersLoading ? "…" : String(orders.length)} />
@@ -239,7 +246,7 @@ export default function CustomerDashboard({ t, language, user, onUserChange, onL
           )}
 
           {tab === "wallet" && (
-            <WalletTab t={t} money={money} date={date} balance={balance} loading={walletLoading} error={walletError} transactions={transactions}
+            <WalletTab t={t} money={money} date={date} balance={balance} accountNumber={accountNumber} loading={walletLoading} error={walletError} transactions={transactions}
               nextBefore={nextBefore} loadingMore={loadingMore} focusRecharge={focusRecharge}
               onLoadMore={async () => { if (!nextBefore) return; setLoadingMore(true); await loadWallet(nextBefore); setLoadingMore(false); }}
               onRecharged={() => { void loadWallet(); void loadNotifications(); }} onRecharge={openRecharge} />
@@ -298,8 +305,8 @@ function Empty({ icon, title, text, action }: { icon: ReactNode; title: string; 
   );
 }
 
-function WalletCard({ t, money, date, balance, loading, error, transactions, onRecharge, onHistory }: {
-  t: Translate; money: Money; date: DateFormat; balance: number | null; loading: boolean; error: string;
+function WalletCard({ t, money, date, balance, accountNumber, loading, error, transactions, onRecharge, onHistory }: {
+  t: Translate; money: Money; date: DateFormat; balance: number | null; accountNumber: string | null; loading: boolean; error: string;
   transactions: WalletTransaction[]; onRecharge: () => void; onHistory: () => void;
 }) {
   const [hidden, setHidden] = useState(() => { try { return window.localStorage.getItem("marcha-hide-balance") === "1"; } catch { return false; } });
@@ -324,6 +331,7 @@ function WalletCard({ t, money, date, balance, loading, error, transactions, onR
           ? <span className="cd-wallet-error">{error}</span>
           : <strong className={hidden ? "is-hidden" : "is-shown"} aria-live="polite">{hidden ? "•••••• DT" : money(balance ?? 0)}</strong>}
         <span>{t("Solde disponible")}</span>
+        {accountNumber && <span className="cd-wallet-account">{t("N° de compte")} <b>{formatAccountNumber(accountNumber)}</b></span>}
       </div>
       <div className="cd-wallet-actions">
         <button type="button" className="cd-btn cd-btn-white" onClick={onRecharge}><Plus size={16} /> {t("Recharger")}</button>
@@ -353,7 +361,7 @@ function TransactionList({ t, money, date, loading, items, onOpen }: {
             <span className={`cd-tx-icon ${credit ? "is-credit" : "is-debit"}`}><Icon size={17} /></span>
             <span className="cd-tx-main">
               <strong>{t(meta?.label ?? item.type)}</strong>
-              <span>{date(item.createdAt, true)}{item.reference && item.type !== "recharge_code" ? ` · ${item.reference}` : ""}</span>
+              <span>{date(item.createdAt, true)}{item.description ? ` · ${item.description}` : item.reference && item.type !== "recharge_code" ? ` · ${item.reference}` : ""}</span>
             </span>
             <span className="cd-tx-side">
               <strong className={credit ? "cd-plus" : "cd-minus"}>{credit ? "+" : "−"}{money(Math.abs(item.amountTnd))}</strong>
@@ -367,8 +375,8 @@ function TransactionList({ t, money, date, loading, items, onOpen }: {
   );
 }
 
-function WalletTab({ t, money, date, balance, loading, error, transactions, nextBefore, loadingMore, focusRecharge, onLoadMore, onRecharged, onRecharge }: {
-  t: Translate; money: Money; date: DateFormat; balance: number | null; loading: boolean; error: string; transactions: WalletTransaction[];
+function WalletTab({ t, money, date, balance, accountNumber, loading, error, transactions, nextBefore, loadingMore, focusRecharge, onLoadMore, onRecharged, onRecharge }: {
+  t: Translate; money: Money; date: DateFormat; balance: number | null; accountNumber: string | null; loading: boolean; error: string; transactions: WalletTransaction[];
   nextBefore: string | null; loadingMore: boolean; focusRecharge: number; onLoadMore: () => void; onRecharged: () => void; onRecharge: () => void;
 }) {
   const [filter, setFilter] = useState<(typeof walletFilters)[number]["id"]>("all");
@@ -420,7 +428,7 @@ function WalletTab({ t, money, date, balance, loading, error, transactions, next
   return (
     <div className="cd-wallet-tab">
       <div className="cd-wallet-grid">
-        <WalletCard t={t} money={money} date={date} balance={balance} loading={loading} error={error} transactions={transactions}
+        <WalletCard t={t} money={money} date={date} balance={balance} accountNumber={accountNumber} loading={loading} error={error} transactions={transactions}
           onRecharge={onRecharge} onHistory={() => document.getElementById("cd-history")?.scrollIntoView({ behavior: "smooth" })} />
         <Card title={t("Recharger mon portefeuille")}>
           <p className="cd-muted">{t("Entrez le code acheté dans un point Ooredoo ou une boutique partenaire.")}</p>
