@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- D2760000850101 = NFC Forum Type 4 Tag NDEF application: any phone reads it as a normal NFC tag. -->
-<host-apdu-service xmlns:android="http://schemas.android.com/apk/res/android"
-  android:description="@string/marcha_hce_description"
-  android:requireDeviceUnlock="true">
-  <aid-group android:category="other" android:description="@string/marcha_hce_description">
-    <aid-filter android:name="D2760000850101" />
-  </aid-group>
-</host-apdu-service>

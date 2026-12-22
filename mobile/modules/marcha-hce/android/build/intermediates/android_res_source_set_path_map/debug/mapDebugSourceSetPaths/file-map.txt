@@ -1,9 +1,0 @@
-expo.modules.marchahce.marcha-hce-pngs-0 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\build\generated\res\pngs\debug
-expo.modules.marchahce.marcha-hce-updated_navigation_xml-1 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\build\generated\updated_navigation_xml\debug
-expo.modules.marchahce.marcha-hce-mergeDebugResources-2 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
-expo.modules.marchahce.marcha-hce-mergeDebugResources-3 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
-expo.modules.marchahce.marcha-hce-debug-4 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\build\intermediates\merged_res\debug\mergeDebugResources
-expo.modules.marchahce.marcha-hce-debug-5 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\build\intermediates\packaged_res\debug\packageDebugResources
-expo.modules.marchahce.marcha-hce-debug-6 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\src\debug\res
-expo.modules.marchahce.marcha-hce-main-7 C:\Users\kbo\Desktop\projects\francais\mobile\modules\marcha-hce\android\src\main\res
-gradleHome-0 C:\Users\kbo\.gradle

@@ -1,2 +1,0 @@
-int string marcha_hce_description 0x0
-int xml marcha_hce_aid_list 0x0
