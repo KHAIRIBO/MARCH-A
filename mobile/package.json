@@ -62,6 +62,10 @@
       "**/src/**/*.test.ts",
       "**/src/**/*.test.tsx",
       "**/plugins/**/*.test.js"
+    ],
+    "resolver": "react-native-reanimated/jest/resolver",
+    "setupFiles": [
+      "./jest.setup.js"
     ]
   }
 }
