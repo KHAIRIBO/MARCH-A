@@ -108,6 +108,31 @@
 - [ ] Step 4: Full suite, tsc, lint, expo-doctor → Expected: green.
 - [ ] Step 5: Commit.
 
+### Task 7: Mode Caisse (NFC till on the employee's phone)
+
+Order: Tasks 7 and 8 run before Task 6 (the APK is built last).
+
+**Files:**
+- Create: `mobile/src/caisse/keypad.ts` — `pressKey(current: string, key: string): string`, `keypadAmount(text: string): number | null` (0.001–5000), `isCashier(roles: string[]): boolean`
+- Create: `mobile/src/app/(app)/caisse.tsx` — keypad → waiting (HCE + QR + Annuler) → paid (SuccessAnimation) → keypad
+- Modify: `mobile/src/app/(app)/index.tsx` — « Mode caisse » entry for cashiers
+- Test: `mobile/src/caisse/keypad.test.ts`, `mobile/src/app/(app)/caisse.test.tsx`
+
+- [ ] Step 1: Failing tests: keypad rules (one comma, 3 decimals, back, no leading zeros, 5000 max); isCashier (employee, admin yes; customer no); the screen posts the amount, emits `<apiUrl>/payer/e/<token>`, shows « Paiement accepté » when the poll returns paid, and Annuler posts cancel and stops emitting.
+- [ ] Step 2: Run → Expected: FAIL.
+- [ ] Step 3: Implement.
+- [ ] Step 4: Full suite, tsc, lint → green. Commit.
+
+### Task 8: Website camera decoder fallback
+
+**Files:**
+- Create: `src/barcode.ts` — `createBarcodeDetector(formats: string[]): Promise<Detector | null>` (native when present, else the `barcode-detector` ponyfill with its wasm served from the site)
+- Modify: `src/ShopTerminal.tsx`, `src/PaymentShared.tsx` — use it
+- Test: `src/barcode.test.ts` (node:test, like the other web tests)
+
+- [ ] Step 1: Failing test: native detector used when `BarcodeDetector` exists; ponyfill used otherwise.
+- [ ] Step 2: Run → FAIL. Step 3: Implement. Step 4: web tests, `tsc -b`, `vite build` → green. Commit (no push: the owner pushes).
+
 ### Task 6: Visual check and APK
 
 - [ ] Step 1: Temporary preview route (not committed). Render on Expo web (`npx expo start --web`): login, home with sample data, a success screen, empty history. Screenshot each at 390×844 with headless Edge, light and dark, and send them to the owner.

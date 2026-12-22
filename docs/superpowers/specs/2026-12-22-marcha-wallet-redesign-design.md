@@ -53,3 +53,18 @@ Découpage de Khairi : modèle de détourage local (`@imgly/background-removal-n
 - Les tailles exactes, les durées (sous 600 ms) et les ressorts des animations.
 - La place exacte de Khairi et de sa bulle sur chaque écran, tant qu'il ne cache ni un champ ni un bouton.
 - Les captures d'écran de vérification se font sur la version web d'Expo, avec des données d'exemple, avant le build de l'APK.
+
+## Ajout du 22/12 : Mode Caisse NFC et caméra du site
+
+Demande du propriétaire : payer « juste avec NFC » : la caisse indique le montant, le client paie en collant son téléphone. Le site ne peut pas émettre en NFC, donc la caisse NFC est le téléphone de l'employé avec l'app. Approuvé : Mode Caisse dans l'app ; caméra du site corrigée, commit sur la branche, le propriétaire pousse lui-même.
+
+**Mode Caisse (app)**
+- Bouton « Mode caisse » sur l'accueil, seulement pour les rôles employee ou admin.
+- Écran : clavier montant (0–9, virgule, effacer ; 3 décimales max ; 0,001 à 5 000 DT), montants rapides 5/10/20/50, « Encaisser ».
+- Encaisser → `POST /api/employee/payment-requests { amountTnd }` → attente : montant, « Approchez le téléphone du client », QR du même lien en secours, « Annuler ».
+- Pendant l'attente seulement, le téléphone émet en HCE `<apiUrl>/payer/e/<token>` (`GET /api/employee/pay-point`) ; arrêt en quittant l'écran ou quand l'app passe en arrière-plan.
+- Suivi `GET /api/employee/payment-requests/:id` toutes les 1,5 s : payé → « Paiement accepté » avec Khairi et confettis (« Merci <prénom> »), vibration, retour au clavier après 5 s ou « Client suivant » ; expiré ou annulé → message, retour au clavier.
+- Côté client rien ne change (Payer → NFC → montant → Payer). Aucun changement serveur.
+
+**Caméra du site**
+- Sans `BarcodeDetector` (Chrome Windows, Firefox) : lecteur ZXing en WebAssembly (paquet `barcode-detector`), servi par le site (pas de CDN), dans la caisse boutique et la page paiement. Mêmes formats.
