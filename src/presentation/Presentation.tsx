@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type TouchEvent } from "react";
 import { AnimatePresence, motion, type Variants } from "framer-motion";
-import { ArrowLeft, ArrowRight, Maximize, Minimize, X } from "lucide-react";
-import { slides } from "./slides";
+import { ArrowLeft, ArrowRight, Maximize, Minimize, Volume2, VolumeX, X } from "lucide-react";
+import { deck } from "./deck";
+import DeckSlide from "./DeckSlide";
 import "./presentation.css";
 
-const TOTAL = slides.length;
+const TOTAL = deck.length;
+
+type Position = { index: number; direction: number; step: number };
 
 const slideVariants: Variants = {
   enter: (direction: number) => ({
@@ -53,15 +56,20 @@ function IconButton({
 }
 
 export default function PresentationDeck({ onExit }: { onExit?: () => void }) {
-  const [[index, direction], setPage] = useState<[number, number]>([0, 0]);
+  const [{ index, direction, step }, setPosition] = useState<Position>({ index: 0, direction: 0, step: 0 });
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [soundOn, setSoundOn] = useState(true);
+  const muteSound = useCallback(() => setSoundOn(false), []);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const touchStartX = useRef<number | null>(null);
 
   const go = useCallback((delta: number) => {
-    setPage(([current]) => {
-      const next = Math.min(Math.max(current + delta, 0), TOTAL - 1);
-      return [next, delta];
+    setPosition((current) => {
+      // A slide shows its waiting blocks first, then the next slide comes.
+      if (delta > 0 && current.step < deck[current.index].steps) return { ...current, step: current.step + 1 };
+      const next = Math.min(Math.max(current.index + delta, 0), TOTAL - 1);
+      if (next === current.index) return current;
+      return { index: next, direction: delta, step: delta < 0 ? deck[next].steps : 0 };
     });
   }, []);
 
@@ -111,7 +119,7 @@ export default function PresentationDeck({ onExit }: { onExit?: () => void }) {
     touchStartX.current = null;
   };
 
-  const Slide = slides[index];
+  const slide = deck[index];
   const progress = ((index + 1) / TOTAL) * 100;
 
   return (
@@ -137,9 +145,10 @@ export default function PresentationDeck({ onExit }: { onExit?: () => void }) {
           initial="enter"
           animate="center"
           exit="exit"
-          className="tw-absolute tw-inset-0 tw-w-screen tw-h-[100dvh]"
+          className="tw-absolute tw-inset-0 tw-w-screen tw-h-[100dvh] tw-overflow-hidden"
+          style={{ backgroundColor: slide.background }}
         >
-          <Slide />
+          <DeckSlide slide={slide} step={step} muted={!soundOn} onSoundBlocked={muteSound} />
         </motion.div>
       </AnimatePresence>
 
@@ -147,6 +156,15 @@ export default function PresentationDeck({ onExit }: { onExit?: () => void }) {
         <span className="tw-font-display tw-text-xs sm:tw-text-sm tw-font-bold tw-tracking-wide tw-text-marcha-forest tw-bg-white/80 tw-backdrop-blur tw-px-3 tw-py-1.5 tw-rounded-full tw-shadow-sm">
           {String(index + 1).padStart(2, "0")} / {String(TOTAL).padStart(2, "0")}
         </span>
+        {slide.html.includes("<video") && (
+          <IconButton
+            onClick={() => setSoundOn((on) => !on)}
+            label={soundOn ? "Couper le son" : "Activer le son"}
+            className="tw-w-9 tw-h-9 tw-rounded-full tw-bg-white/80 tw-backdrop-blur tw-text-marcha-forest tw-shadow-sm hover:tw-bg-white"
+          >
+            {soundOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+          </IconButton>
+        )}
         <IconButton
           onClick={toggleFullscreen}
           label={isFullscreen ? "Quitter le plein écran" : "Passer en plein écran"}
@@ -164,6 +182,10 @@ export default function PresentationDeck({ onExit }: { onExit?: () => void }) {
           </IconButton>
         )}
       </div>
+
+      <p className="tw-m-0 tw-hidden portrait:tw-block sm:portrait:tw-hidden tw-absolute tw-inset-x-0 tw-bottom-16 tw-z-30 tw-text-center tw-text-sm tw-font-semibold tw-text-marcha-ink tw-pointer-events-none">
+        <span className="tw-bg-white/80 tw-px-3 tw-py-1.5 tw-rounded-full">Tournez le téléphone pour agrandir</span>
+      </p>
 
       <IconButton
         onClick={() => go(-1)}
